@@ -1,0 +1,155 @@
+/* Preview ------------------------------------------------------------- */
+.rdi-preview {
+  --rdi-max-height: 500px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  max-height: var(--rdi-max-height);
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  box-sizing: border-box;
+  margin: 4px 0;
+}
+.rdi-preview:hover { border-color: rgba(0, 0, 0, 0.3); }
+.rdi-preview:focus-visible { outline: 2px solid #137cbd; outline-offset: 1px; }
+.rdi-preview.rdi-dark { background: #1e1e1e; border-color: rgba(255, 255, 255, 0.15); }
+.rdi-preview img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(100%, var(--rdi-max-height));
+  height: auto;
+  padding: 8px;
+  box-sizing: border-box;
+}
+/* Exports from draw.io older than 26 carry fixed colours; invert them in dark mode. */
+.rdi-svg-inverted { filter: invert(93%) hue-rotate(180deg); }
+.rdi-preview-empty {
+  padding: 14px;
+  color: #8a9ba8;
+  font-size: 13px;
+  text-align: center;
+}
+.rm-xparser-default-drawio { display: none !important; }
+
+/* Editor modal ---------------------------------------------------------- */
+.rdi-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  outline: none;
+}
+.rdi-modal.rdi-dark { background: #1e1e1e; color: #ddd; }
+.rdi-modal.rdi-beside-sidebar { border-right: 1px solid rgba(0, 0, 0, 0.15); }
+.rdi-modal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+.rdi-modal.rdi-dark .rdi-modal-bar { border-bottom-color: rgba(255, 255, 255, 0.15); }
+.rdi-modal-title { font-weight: 600; }
+.rdi-modal-status { opacity: 0.6; margin-left: 12px; font-weight: 400; }
+.rdi-modal-actions { display: flex; gap: 6px; }
+.rdi-modal-canvas { flex: 1 1 auto; min-height: 0; position: relative; }
+.rdi-modal-canvas iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+/* The pre-warmed frame lives in the body while no Editor is open. */
+.rdi-frame-parked {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1200px;
+  height: 800px;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Gallery --------------------------------------------------------------- */
+.rdi-gallery-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
+.rdi-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.rdi-gallery-empty {
+  grid-column: 1 / -1;
+  padding: 40px;
+  text-align: center;
+  color: #8a9ba8;
+  font-size: 14px;
+}
+/* The gallery inherits Roam's surface colours (set inline at open time), so
+   every tint below is a translucent grey that reads right on any background. */
+.rdi-gallery-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  background: rgba(128, 128, 128, 0.06);
+}
+.rdi-gallery-tile:hover { border-color: rgba(128, 128, 128, 0.6); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15); }
+.rdi-gallery-tile:focus-visible { outline: 2px solid #137cbd; outline-offset: 1px; }
+.rdi-gallery-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 160px;
+  padding: 8px;
+  box-sizing: border-box;
+  background: rgba(128, 128, 128, 0.08);
+}
+.rdi-gallery-thumb img { display: block; max-width: 100%; max-height: 100%; height: auto; width: auto; }
+.rdi-gallery-loading { opacity: 0.55; font-size: 13px; }
+.rdi-gallery-label {
+  padding: 6px 10px 2px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rdi-gallery-meta {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 8px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+.rdi-gallery-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.rdi-gallery-sort select { height: 26px; font-size: 12px; color: inherit; background: transparent; }
+.rdi-gallery-direction { color: inherit; font-size: 12px; white-space: nowrap; }
+.rdi-gallery .rdi-modal-bar { border-bottom-color: rgba(128, 128, 128, 0.3); }
+
+/* Left-sidebar item ----------------------------------------------------- */
+.rdi-sidebar-item { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rdi-sidebar-item .bp3-icon { flex: 0 0 auto; }
+.rdi-sidebar-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

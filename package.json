@@ -1,0 +1,32 @@
+{
+  "name": "roam-drawio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Roam Research extension: draw.io diagrams with a sharp inline preview, a full-size editor with autosave, and lossless import/export of .drawio files.",
+  "type": "module",
+  "config": {
+    "drawioTag": "v31.4.6"
+  },
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "vendor": "node tools/vendor-drawio.mjs",
+    "build": "node tools/build.mjs",
+    "watch": "node tools/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tools/test-logic.mjs",
+    "check": "tsc --noEmit && node --test tools/test-logic.mjs && node tools/build.mjs --check",
+    "purge-cdn": "node tools/purge-cdn.mjs",
+    "deploy-dev": "git push && node tools/purge-cdn.mjs"
+  },
+  "keywords": [
+    "roam-research",
+    "roam-depot",
+    "drawio",
+    "diagrams"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.25.9",
+    "typescript": "5.9.2"
+  }
+}

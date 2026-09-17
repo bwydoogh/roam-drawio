@@ -1,0 +1,490 @@
+// The Editor: a full-size modal hosting draw.io in an iframe, driven over the
+// embed protocol (embed=1&proto=json), autosaving to the block. One Editor at
+// a time; the Editor frame itself is created once and parked between sessions
+// so the second open is instant.
+import { bundledFrameHtml } from "./frameHtml.ts";
+import { roamLinkFromHref } from "./links.ts";
+import { decodeDataUri, dataUriToText, parseEditorEvent, type EditorEvent, type ExportAction, type HostAction } from "./protocol.ts";
+import { insertImageChild, loadDiagram, openInSidebar, pageTitleOfBlock, pageUidByTitle, saveDiagram } from "./roam.ts";
+import type { DiagramData } from "./schema.ts";
+import { getSettings, getStored, setStored, type Settings } from "./settings.ts";
+import { resolveTheme } from "./theme.ts";
+
+const LOG = "[roam-drawio]";
+
+/** The knobs a frame is created with; changing any of them needs a new frame. */
+interface FrameSpec {
+  source: string;
+  ui: string;
+  dark: boolean;
+  lang: string;
+}
+
+interface Frame {
+  spec: FrameSpec;
+  iframe: HTMLIFrameElement;
+  origin: string | null;
+  ready: Promise<void>;
+  listeners: Set<(event: EditorEvent) => void>;
+  post(action: HostAction): void;
+  dispose(): void;
+}
+
+let frame: Frame | null = null;
+
+function frameSpec(settings: Settings): FrameSpec {
+  return { source: settings.editorSource, ui: settings.editorUi, dark: resolveTheme() === "dark", lang: settings.langCode };
+}
+
+function sameSpec(a: FrameSpec, b: FrameSpec): boolean {
+  return a.source === b.source && a.ui === b.ui && a.dark === b.dark && a.lang === b.lang;
+}
+
+function onlineUrl(spec: FrameSpec): string {
+  const url = new URL(spec.source);
+  const params: Record<string, string> = {
+    embed: "1", proto: "json", configure: "1", spin: "1", libraries: "1",
+    ui: spec.ui, dark: spec.dark ? "1" : "0", lang: spec.lang,
+    noSaveBtn: "1", noExitBtn: "1", saveAndExit: "0",
+  };
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+function configureFor(settings: Settings): Record<string, unknown> {
+  return {
+    compressXml: false,
+    settingsName: "roam-drawio",
+    autosaveDelay: Math.min(settings.autosaveDelayMs, 1000),
+    suppressNewWindows: true,
+    darkColor: "#1e1e1e",
+  };
+}
+
+function createFrame(spec: FrameSpec): Frame {
+  const iframe = document.createElement("iframe");
+  iframe.className = "rdi-frame-parked";
+  iframe.setAttribute("allow", "clipboard-read; clipboard-write");
+  let origin: string | null = null;
+  let blobUrl: string | null = null;
+  const bundled = spec.source === "bundled" ? bundledFrameHtml({ ui: spec.ui, dark: spec.dark, lang: spec.lang, storage: storageSnapshot() }) : null;
+  if (bundled) {
+    iframe.sandbox.add("allow-scripts", "allow-popups", "allow-modals", "allow-downloads");
+    blobUrl = URL.createObjectURL(new Blob([bundled], { type: "text/html" }));
+    iframe.src = blobUrl;
+  } else {
+    const url = onlineUrl({ ...spec, source: spec.source === "bundled" ? "https://embed.diagrams.net/" : spec.source });
+    if (spec.source === "bundled") console.warn(LOG, "bundled editor unavailable, using", url);
+    origin = new URL(url).origin;
+    iframe.src = url;
+  }
+  const listeners = new Set<(event: EditorEvent) => void>();
+  let resolveReady: () => void = () => {};
+  const ready = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
+  const post = (action: HostAction) => {
+    iframe.contentWindow?.postMessage(JSON.stringify(action), origin ?? "*");
+  };
+  const onMessage = (message: MessageEvent) => {
+    if (message.source !== iframe.contentWindow) return;
+    if (origin && message.origin !== origin) return;
+    const event = parseEditorEvent(message.data);
+    if (!event) return;
+    if (event.event === "configure") post({ action: "configure", config: configureFor(getSettings()) });
+    else if (event.event === "init") {
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        blobUrl = null;
+      }
+      resolveReady();
+    } else if (event.event === "rdi-storage") setStored(event.key, event.value);
+    for (const listener of [...listeners]) listener(event);
+  };
+  window.addEventListener("message", onMessage);
+  document.body.append(iframe);
+  return {
+    spec,
+    iframe,
+    origin,
+    ready,
+    listeners,
+    post,
+    dispose() {
+      window.removeEventListener("message", onMessage);
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      iframe.remove();
+    },
+  };
+}
+
+/** draw.io's own preferences (`.roam-drawio-config` etc.) as saved through the shim. */
+function storageSnapshot(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of [".roam-drawio-config", ".drawio-config", ".scratchpad", ".configuration"]) {
+    const value = getStored(key);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+function ensureFrame(settings: Settings): Frame {
+  const spec = frameSpec(settings);
+  if (frame && !sameSpec(frame.spec, spec)) {
+    frame.dispose();
+    frame = null;
+  }
+  if (!frame) frame = createFrame(spec);
+  return frame;
+}
+
+/** Creates the frame ahead of time so the first open does not wait for draw.io to boot. */
+export function prewarmEditor(): void {
+  try {
+    ensureFrame(getSettings());
+  } catch (error) {
+    console.warn(LOG, "prewarm failed", error);
+  }
+}
+
+export function disposeEditorFrame(): void {
+  frame?.dispose();
+  frame = null;
+}
+
+// ---------------------------------------------------------------------------
+
+export interface EditorHandlers {
+  onSaved(uid: string): void;
+}
+
+interface Session {
+  uid: string;
+  initial: DiagramData;
+  handlers: EditorHandlers;
+  /** True once draw.io confirmed it loaded our XML; nothing is saved before. */
+  loaded: boolean;
+  /** Latest XML the user produced since the last persisted save. */
+  dirtyXml: string | null;
+  timer: number | null;
+  saving: Promise<void>;
+  exports: Map<string, (event: { data: string; xml?: string }) => void>;
+  status: HTMLElement;
+  closed: boolean;
+}
+
+interface ActiveEditor {
+  uid: string;
+  container: HTMLElement;
+  close: () => Promise<void>;
+  session: Session;
+}
+
+let active: ActiveEditor | null = null;
+
+function setStatus(session: Session, text: string): void {
+  session.status.textContent = text;
+}
+
+function requestExport(f: Frame, session: Session, action: Omit<ExportAction, "action" | "requestId">): Promise<{ data: string; xml?: string }> {
+  const requestId = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      session.exports.delete(requestId);
+      reject(new Error("export timed out"));
+    }, 60_000);
+    session.exports.set(requestId, (event) => {
+      window.clearTimeout(timeout);
+      session.exports.delete(requestId);
+      resolve(event);
+    });
+    f.post({ action: "export", requestId, ...action });
+  });
+}
+
+/** Writes the given XML plus a fresh SVG of it to the block. Serialised per session. */
+function persist(f: Frame, session: Session, xml: string): Promise<void> {
+  session.saving = session.saving
+    .then(async () => {
+      if (session.closed && session.dirtyXml !== xml) return;
+      setStatus(session, "Saving…");
+      let svg = "";
+      try {
+        const result = await requestExport(f, session, { format: "svg", xml, embedImages: true, currentPage: true, border: 8 });
+        svg = dataUriToText(result.data);
+      } catch (error) {
+        console.warn(LOG, "svg export failed; saving xml only", error);
+      }
+      const diagram: DiagramData = { ...session.initial, xml, svg: svg || session.initial.svg };
+      await saveDiagram(session.uid, diagram);
+      session.initial = diagram;
+      if (session.dirtyXml === xml) session.dirtyXml = null;
+      setStatus(session, `Saved ${new Date().toLocaleTimeString()}`);
+      session.handlers.onSaved(session.uid);
+    })
+    .catch((error) => {
+      console.error(LOG, "save failed", session.uid, error);
+      setStatus(session, "Save failed — see console");
+    });
+  return session.saving;
+}
+
+function scheduleSave(f: Frame, session: Session, settings: Settings): void {
+  if (session.timer !== null) window.clearTimeout(session.timer);
+  session.timer = window.setTimeout(() => {
+    session.timer = null;
+    if (session.dirtyXml !== null) void persist(f, session, session.dirtyXml);
+  }, settings.autosaveDelayMs);
+}
+
+async function flush(f: Frame, session: Session): Promise<void> {
+  if (session.timer !== null) {
+    window.clearTimeout(session.timer);
+    session.timer = null;
+  }
+  if (session.dirtyXml !== null && session.loaded) await persist(f, session, session.dirtyXml);
+  await session.saving;
+}
+
+function followLink(href: string): void {
+  const link = roamLinkFromHref(href);
+  if (link) {
+    const target = link.kind === "block" ? link.target : pageUidByTitle(link.target);
+    if (target) openInSidebar(target);
+    else console.info(LOG, "link target not found", href);
+    return;
+  }
+  if (/^https?:\/\//i.test(href)) window.open(href, "_blank", "noopener");
+}
+
+function handleEvent(f: Frame, session: Session, settings: Settings, event: EditorEvent): void {
+  if (session.closed) return;
+  switch (event.event) {
+    case "load":
+      session.loaded = true;
+      setStatus(session, "");
+      // An imported diagram has XML but no Preview yet: render one now.
+      if (session.initial.xml && !session.initial.svg) void persist(f, session, session.initial.xml);
+      return;
+    case "autosave":
+      if (!session.loaded) return;
+      session.dirtyXml = event.xml;
+      setStatus(session, "Unsaved changes");
+      scheduleSave(f, session, settings);
+      return;
+    case "save":
+      if (!session.loaded) return;
+      session.dirtyXml = event.xml;
+      if (session.timer !== null) window.clearTimeout(session.timer);
+      session.timer = null;
+      void persist(f, session, event.xml);
+      if (event.exit) void closeEditor();
+      return;
+    case "export": {
+      const id = event.message?.requestId;
+      const resolver = id ? session.exports.get(id) : undefined;
+      if (resolver) resolver(event);
+      return;
+    }
+    case "exit":
+      void closeEditor();
+      return;
+    case "openLink":
+      followLink(event.href);
+      return;
+    default:
+      return;
+  }
+}
+
+async function insertAsImage(f: Frame, session: Session, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  try {
+    const xml = session.dirtyXml ?? session.initial.xml;
+    const result = await requestExport(f, session, { format: "png", xml, scale: 2, border: 16, transparent: false, currentPage: true });
+    const { bytes } = decodeDataUri(result.data);
+    await insertImageChild(session.uid, new Blob([bytes as BlobPart], { type: "image/png" }));
+    button.textContent = "Image inserted";
+  } catch (error) {
+    console.error(LOG, "insert as image failed", error);
+    button.textContent = "Insert failed";
+  } finally {
+    window.setTimeout(() => {
+      button.textContent = "Insert as image";
+      button.disabled = false;
+    }, 2000);
+  }
+}
+
+/**
+ * Keeps Roam's right sidebar visible while the Editor is open: the modal
+ * gives up exactly the sidebar's width and follows it as the user resizes or
+ * closes it.
+ */
+const SIDEBAR_SELECTORS = ["#right-sidebar", "#roam-right-sidebar-content", ".rm-sidebar-outline", ".sidebar-content"];
+
+function findSidebar(): HTMLElement | null {
+  for (const selector of SIDEBAR_SELECTORS) {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (el) return el;
+  }
+  return null;
+}
+
+function fitBesideSidebar(container: HTMLElement): () => void {
+  let watched: HTMLElement | null = null;
+  let resize: ResizeObserver | null = null;
+  const apply = () => {
+    const sidebar = findSidebar();
+    if (sidebar !== watched) {
+      resize?.disconnect();
+      watched = sidebar;
+      if (sidebar) {
+        resize = new ResizeObserver(apply);
+        resize.observe(sidebar);
+      }
+    }
+    const rect = sidebar?.getBoundingClientRect();
+    const width = rect && rect.width > 40 && rect.right > window.innerWidth - 4 ? window.innerWidth - rect.left : 0;
+    container.style.right = width > 0 ? `${Math.round(width)}px` : "";
+    container.classList.toggle("rdi-beside-sidebar", width > 0);
+  };
+  const mutation = new MutationObserver(apply);
+  mutation.observe(document.body, { childList: true, subtree: false, attributes: true, attributeFilter: ["class", "style"] });
+  const app = document.querySelector(".roam-app") ?? document.body;
+  const appMutation = new MutationObserver(apply);
+  appMutation.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+  window.addEventListener("resize", apply);
+  apply();
+  return () => {
+    resize?.disconnect();
+    mutation.disconnect();
+    appMutation.disconnect();
+    window.removeEventListener("resize", apply);
+  };
+}
+
+export function isEditorOpen(): boolean {
+  return active !== null;
+}
+
+export function openEditor(uid: string, handlers: EditorHandlers): void {
+  if (active) {
+    if (active.uid === uid) {
+      active.container.focus();
+      return;
+    }
+    void closeEditor().then(() => openEditor(uid, handlers));
+    return;
+  }
+
+  const settings = getSettings();
+  const initial = loadDiagram(uid);
+  const theme = resolveTheme();
+  const container = document.createElement("div");
+  container.className = "rdi-modal";
+  container.tabIndex = -1;
+  container.classList.toggle("rdi-dark", theme === "dark");
+
+  const bar = document.createElement("div");
+  bar.className = "rdi-modal-bar";
+  const title = document.createElement("span");
+  title.className = "rdi-modal-title";
+  const pageTitle = pageTitleOfBlock(uid);
+  title.textContent = pageTitle ? `draw.io · ${pageTitle}` : "draw.io";
+  title.title = `roam-drawio build ${__BUILD_STAMP__}`;
+  const status = document.createElement("span");
+  status.className = "rdi-modal-status";
+  status.textContent = "Loading editor…";
+  title.append(status);
+  const actions = document.createElement("div");
+  actions.className = "rdi-modal-actions";
+  const imageButton = document.createElement("button");
+  imageButton.className = "bp3-button bp3-minimal";
+  imageButton.textContent = "Insert as image";
+  imageButton.title = "Upload a PNG of this diagram and add it as a child block";
+  const closeButton = document.createElement("button");
+  closeButton.className = "bp3-button bp3-minimal rdi-modal-close";
+  closeButton.textContent = "Save & close";
+  closeButton.onclick = () => void closeEditor();
+  actions.append(imageButton, closeButton);
+  bar.append(title, actions);
+
+  const canvas = document.createElement("div");
+  canvas.className = "rdi-modal-canvas";
+  container.append(bar, canvas);
+  document.body.append(container);
+
+  const f = ensureFrame(settings);
+  f.iframe.classList.remove("rdi-frame-parked");
+  canvas.append(f.iframe);
+
+  const session: Session = {
+    uid,
+    initial,
+    handlers,
+    loaded: false,
+    dirtyXml: null,
+    timer: null,
+    saving: Promise.resolve(),
+    exports: new Map(),
+    status,
+    closed: false,
+  };
+  const listener = (event: EditorEvent) => handleEvent(f, session, settings, event);
+  f.listeners.add(listener);
+  imageButton.onclick = () => void insertAsImage(f, session, imageButton);
+
+  void f.ready.then(() => {
+    if (session.closed) return;
+    f.post({
+      action: "load",
+      xml: initial.xml,
+      autosave: 1,
+      dark: theme === "dark",
+      modified: "unsavedChanges",
+      title: pageTitle || "Diagram",
+      noSaveBtn: 1,
+      noExitBtn: 1,
+      saveAndExit: 0,
+    });
+    f.iframe.contentWindow?.focus();
+  });
+
+  const unfit = fitBesideSidebar(container);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented && event.target === container) {
+      void closeEditor();
+    }
+  };
+  container.addEventListener("keydown", onKeyDown);
+
+  active = {
+    uid,
+    container,
+    session,
+    close: async () => {
+      unfit();
+      container.removeEventListener("keydown", onKeyDown);
+      await flush(f, session);
+      session.closed = true;
+      f.listeners.delete(listener);
+      // Park the frame with an empty diagram so the next open starts clean
+      // and nothing of this block lingers on screen.
+      if (frame === f) {
+        f.post({ action: "load", xml: "", autosave: 0 });
+        f.iframe.classList.add("rdi-frame-parked");
+        document.body.append(f.iframe);
+      }
+      container.remove();
+    },
+  };
+  container.focus();
+}
+
+export async function closeEditor(): Promise<void> {
+  const current = active;
+  if (!current) return;
+  active = null;
+  await current.close();
+}
