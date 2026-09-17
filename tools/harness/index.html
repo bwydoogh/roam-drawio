@@ -61,10 +61,8 @@
         return b ? { ":block/uid": uid, ":block/string": b.string, ":block/props": structuredClone(b.props) } : null;
       },
       q(query, ...inputs) {
-        if (query.includes(":node/title ?t]] ") || query.includes("[?p :node/title ?t]]") && query.includes("?u")) {
-          if (query.includes(":block/page ?p")) { const b = blocks.get(inputs[0]); return b ? b.page : null; }
-          return inputs[0] === "Project X" ? "pageuid01" : null;
-        }
+        if (query.includes(":find ?t .")) { const b = blocks.get(inputs[0]); return b ? b.page : null; }
+        if (query.includes(":find ?u .")) return inputs[0] === "Project X" ? "pageuid01" : null;
         if (query.includes("clojure.string/includes?")) return [...blocks].map(([uid, b]) => [uid, b.string, b.page, b.created, b.edited]);
         return [];
       },
