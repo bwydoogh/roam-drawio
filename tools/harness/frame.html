@@ -14,7 +14,7 @@
     if (e.source !== iframe.contentWindow) return;
     const m = JSON.parse(e.data);
     console.log("[frame]", m.event, m);
-    if (m.event === "configure") iframe.contentWindow.postMessage(JSON.stringify({ action: "configure", config: { compressXml: false } }), "*");
+    if (m.event === "configure") iframe.contentWindow.postMessage(JSON.stringify({ action: "configure", config: { compressXml: false, suppressNewWindows: true } }), "*");
     if (m.event === "init") iframe.contentWindow.postMessage(JSON.stringify({ action: "load", xml: "", autosave: 1 }), "*");
   });
   document.body.append(iframe);

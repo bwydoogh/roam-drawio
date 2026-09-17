@@ -1,0 +1,13 @@
+# Changelog
+
+## Unreleased
+
+- Milestone 3: shape links to `[[Page]]` or `((uid))` open in the right sidebar;
+  Import of `.drawio` / `.drawio.svg` / `.drawio.png`, Download as `.drawio`,
+  Insert as image, Gallery with left-sidebar entry.
+- Milestone 2: draw.io v31.4.6 bundled into the extension and run in a
+  sandboxed frame, so editing works offline; "Editor source" setting to use an
+  online embed page instead; the frame is pre-warmed and reused.
+- Milestone 1: `{{drawio}}` block with an inline Preview of the stored SVG,
+  full-size Editor over draw.io's embed protocol with debounced autosave, and a
+  Text mirror for search and backlinks.

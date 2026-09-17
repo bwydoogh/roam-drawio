@@ -164,5 +164,9 @@ test("findRoamLinks recognises pages, tags and block refs", () => {
   assert.deepEqual(roamLinkFromHref("[[Project X]]"), { kind: "page", target: "Project X" });
   assert.deepEqual(roamLinkFromHref("((abcdefghi))"), { kind: "block", target: "abcdefghi" });
   assert.deepEqual(roamLinkFromHref("https://roamresearch.com/#/app/graph/page/abcdefghi"), { kind: "block", target: "abcdefghi" });
+  assert.deepEqual(roamLinkFromHref("blob:https://roamresearch.com/%5B%5BProject%20X%5D%5D"), { kind: "page", target: "Project X" });
+  assert.deepEqual(roamLinkFromHref("blob:https://roamresearch.com/1b2c#todo"), { kind: "page", target: "todo" });
+  assert.deepEqual(roamLinkFromHref("#todo"), { kind: "page", target: "todo" });
   assert.equal(roamLinkFromHref("https://example.com"), null);
+  assert.equal(roamLinkFromHref("https://example.com/docs#section"), null);
 });

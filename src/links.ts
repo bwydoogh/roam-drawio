@@ -21,21 +21,24 @@ export function findRoamLinks(text: string): RoamLink[] {
 }
 
 /**
- * The Roam target of a link draw.io asks us to open: a shape link typed as
- * `[[Page]]` / `((uid))` (draw.io stores those as `data:page/id,<encoded>`),
- * or a Roam URL. Null for ordinary links.
+ * The Roam target of a link draw.io asks us to open, or null for an ordinary
+ * link. A shape link typed as `[[Page]]` or `((uid))` reaches us resolved
+ * against the frame's own URL and percent-encoded
+ * (`blob:https://…/%5B%5BPage%5D%5D`), or as draw.io's `data:page/id,…` form.
+ * A bare `#tag` only counts when the link is nothing but a fragment of the
+ * frame document; `https://site/#section` stays an ordinary link.
  */
 export function roamLinkFromHref(href: string): RoamLink | null {
   let text = href;
-  const data = /^data:page\/id,(.*)$/.exec(href);
-  if (data) {
-    try {
-      text = decodeURIComponent(data[1]);
-    } catch {
-      text = data[1];
-    }
+  try {
+    text = decodeURIComponent(href);
+  } catch {
+    /* keep the raw href */
   }
   const roamUrl = /roamresearch\.com\/#\/app\/[^/]+\/page\/([A-Za-z0-9_-]{9})/.exec(text);
   if (roamUrl) return { kind: "block", target: roamUrl[1] };
-  return findRoamLinks(text)[0] ?? null;
+  const explicit = findRoamLinks(text).find((link) => link.kind === "block" || text.includes(`[[${link.target}]]`));
+  if (explicit) return explicit;
+  const fragment = /^(?:blob:[^#]*|about:[^#]*|data:page\/id,)?(#[^\s#]+)$/.exec(text)?.[1];
+  return fragment ? (findRoamLinks(fragment)[0] ?? null) : null;
 }
