@@ -115,11 +115,13 @@ export function getSettings(): Settings {
 }
 
 /** Free-form storage for the editor frame's preferences (draw.io's own config). */
+const storedKey = (key: string) => `frame_${key.replace(/[^a-z0-9]+/gi, "_")}`;
+
 export function getStored(key: string): string | null {
-  const raw = api?.settings.get(`frame:${key}`);
+  const raw = api?.settings.get(storedKey(key));
   return typeof raw === "string" ? raw : null;
 }
 
 export function setStored(key: string, value: string | null): void {
-  void api?.settings.set(`frame:${key}`, value ?? "");
+  void api?.settings.set(storedKey(key), value ?? "");
 }

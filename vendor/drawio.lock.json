@@ -1,0 +1,13 @@
+{
+  "tag": "v31.4.6",
+  "files": {
+    "app.min.js": "4c926b6baa1bf43fb764a7f43008b554f144a47eeed7ce822cfa102cae9eadca",
+    "shapes-14-6-5.min.js": "b1882b911b04b85aef12b22f2cb09af90dabfb3cb8a5ec913d9f0b94768f323d",
+    "stencils.min.js": "fc65a689e87869b51196cf91e738d5cb1dba4e1be412c4541f451dd57b7b7e57",
+    "dia.txt": "cbbc96967a687a78a18eedf723925de0f3b51a9a9a6b05d4147839df6076772f",
+    "grapheditor.css": "b832d55c5732f4b00f610204eba40373f338d482523503efc81b85cec9e211b2",
+    "common.css": "080278000f2a3bdba6d29f426f24654b5041539d3c4868a9434028e141db92a7",
+    "stencils.js": "3d82ee647e9fab94fc892949dcae9a9373980e5befcd27d2f2e931cb207e7daf"
+  },
+  "base": "https://cdn.jsdelivr.net/gh/jgraph/drawio@v31.4.6/src/main/webapp"
+}

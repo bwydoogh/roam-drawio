@@ -3,3 +3,4 @@ node_modules/
 npm-debug.log*
 .claude/settings.local.json
 vendor/drawio/
+tools/harness/frame-bundle.mjs

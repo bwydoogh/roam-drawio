@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Shows the bundled Editor frame as a top-level page. Build it first:
+     node tools/harness/build-frame.mjs, then open /tools/harness/frame.html?ui=min&dark=0 -->
+<html><body style="margin:0">
+<script type="module">
+  const { bundledFrameHtml } = await import("./frame-bundle.mjs");
+  const q = new URLSearchParams(location.search);
+  const html = bundledFrameHtml({ ui: q.get("ui") || "min", dark: q.get("dark") === "1", lang: q.get("lang") || "en", storage: {} });
+  const iframe = document.createElement("iframe");
+  iframe.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+  if (q.get("sandbox") !== "0") iframe.sandbox = "allow-scripts allow-popups allow-modals allow-downloads";
+  iframe.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  window.addEventListener("message", (e) => {
+    if (e.source !== iframe.contentWindow) return;
+    const m = JSON.parse(e.data);
+    console.log("[frame]", m.event, m);
+    if (m.event === "configure") iframe.contentWindow.postMessage(JSON.stringify({ action: "configure", config: { compressXml: false } }), "*");
+    if (m.event === "init") iframe.contentWindow.postMessage(JSON.stringify({ action: "load", xml: "", autosave: 1 }), "*");
+  });
+  document.body.append(iframe);
+  window.frame = iframe;
+</script>
+</body></html>

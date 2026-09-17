@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Browser harness: loads extension.js against a tiny fake of roamAlphaAPI so
+     the Preview, Editor and protocol can be exercised without Roam.
+     Serve the repo (npm run dev) and open http://localhost:8790/tools/harness/ -->
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>roam-drawio harness</title>
+  <link rel="stylesheet" href="../../extension.css" />
+  <style>
+    body { font: 14px/1.4 -apple-system, sans-serif; margin: 0; display: flex; height: 100vh; }
+    body.bp3-dark { background: #1b1b1b; color: #ddd; }
+    .roam-sidebar-content { width: 180px; padding: 12px; border-right: 1px solid #ccc; }
+    .log-button { padding: 4px 0; }
+    .roam-body-main { flex: 1; padding: 16px; overflow: auto; }
+    .block { margin: 8px 0; }
+    pre { background: rgba(128,128,128,.12); padding: 8px; font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; }
+    button { margin-right: 6px; }
+  </style>
+</head>
+<body>
+  <div class="roam-sidebar-content">
+    <div class="log-button rm-left-sidebar__daily-notes">Daily notes</div>
+    <div class="log-button rm-left-sidebar__graph">Graph</div>
+  </div>
+  <div class="roam-body-main">
+    <p>
+      <button id="cmd-insert">Insert diagram here</button>
+      <button id="cmd-import">Import file</button>
+      <button id="cmd-download">Download</button>
+      <button id="cmd-gallery">Gallery</button>
+      <button id="theme">Toggle dark</button>
+      <label>Editor source <input id="source" size="32" placeholder="bundled" /></label>
+    </p>
+    <div id="blocks"></div>
+    <h4>Store</h4>
+    <pre id="dump"></pre>
+  </div>
+  <script type="module">
+    const SAMPLE = '<mxfile host="harness"><diagram id="d1" name="Page-1"><mxGraphModel dx="800" dy="600" grid="1" gridSize="10"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+      + '<mxCell id="2" value="Start [[Project X]]" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell>'
+      + '<mxCell id="3" value="Finish" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="40" width="120" height="60" as="geometry"/></mxCell>'
+      + '<mxCell id="4" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="2" target="3"><mxGeometry relative="1" as="geometry"/></mxCell>'
+      + '</root></mxGraphModel></diagram></mxfile>';
+
+    const blocks = new Map([
+      ["blk000001", { string: "{{drawio}} imported sample #demo", props: { "drawio/xml": SAMPLE, "drawio/svg": "", "drawio/instance-id": "seed", "drawio/version": "1" }, page: "Harness page", created: Date.now() - 86400e3, edited: Date.now() - 3600e3 }],
+      ["blk000002", { string: "{{drawio: height=200}}", props: {}, page: "Harness page", created: Date.now(), edited: Date.now() }],
+    ]);
+    let focused = "blk000002";
+    const watches = new Map();
+    const settings = new Map(Object.entries(JSON.parse(localStorage.getItem("harness-settings") || "{}")));
+    const persistSettings = () => localStorage.setItem("harness-settings", JSON.stringify(Object.fromEntries(settings)));
+    document.getElementById("source").value = settings.get("editorSource") || "";
+    document.getElementById("source").onchange = (e) => { settings.set("editorSource", e.target.value); persistSettings(); };
+
+    const notify = (uid) => { for (const cb of watches.get(uid) || []) cb(null, null); render(); };
+    window.roamAlphaAPI = {
+      pull(pattern, [, uid]) {
+        const b = blocks.get(uid);
+        return b ? { ":block/uid": uid, ":block/string": b.string, ":block/props": structuredClone(b.props) } : null;
+      },
+      q(query, ...inputs) {
+        if (query.includes(":node/title ?t]] ") || query.includes("[?p :node/title ?t]]") && query.includes("?u")) {
+          if (query.includes(":block/page ?p")) { const b = blocks.get(inputs[0]); return b ? b.page : null; }
+          return inputs[0] === "Project X" ? "pageuid01" : null;
+        }
+        if (query.includes("clojure.string/includes?")) return [...blocks].map(([uid, b]) => [uid, b.string, b.page, b.created, b.edited]);
+        return [];
+      },
+      util: { generateUID: () => Math.random().toString(36).slice(2, 11).padEnd(9, "x") },
+      file: { upload: async ({ file }) => { const url = URL.createObjectURL(file); console.log("upload", file.name, file.size); return url; } },
+      data: {
+        page: { create: async () => {} },
+        block: {
+          update: async ({ block }) => { const b = blocks.get(block.uid); if (block.string !== undefined) b.string = block.string; if (block.props) b.props = block.props; b.edited = Date.now(); notify(block.uid); },
+          create: async ({ location, block }) => { blocks.set(block.uid, { string: block.string, props: {}, page: "Harness page", created: Date.now(), edited: Date.now() }); render(); },
+        },
+        addPullWatch: (p, eid, cb) => { const uid = eid.match(/"(.*)"/)[1]; if (!watches.has(uid)) watches.set(uid, new Set()); watches.get(uid).add(cb); },
+        removePullWatch: (p, eid, cb) => { const uid = eid.match(/"(.*)"/)[1]; watches.get(uid)?.delete(cb); },
+      },
+      ui: {
+        getFocusedBlock: () => ({ "block-uid": focused, "window-id": "main" }),
+        mainWindow: { openBlock: async ({ block }) => console.log("openBlock", block.uid) },
+        rightSidebar: { addWindow: async ({ window: w }) => console.log("sidebar open", w["block-uid"]) },
+        commandPalette: { commands: new Map(), addCommand(c) { this.commands.set(c.label, c.callback); }, removeCommand(c) { this.commands.delete(c.label); } },
+      },
+    };
+    const extensionAPI = { settings: { get: (k) => settings.get(k), set: async (k, v) => { settings.set(k, v); persistSettings(); }, panel: { create: (cfg) => console.log("settings panel", cfg.tabTitle) } } };
+
+    function render() {
+      const container = document.getElementById("blocks");
+      const mountedHosts = new Map([...container.querySelectorAll(".rdi-preview")].map((h) => [h.dataset.uid, h]));
+      for (const [uid, b] of blocks) {
+        let div = document.getElementById(`block-input-main-${uid}`);
+        if (!div) {
+          div = document.createElement("div");
+          div.id = `block-input-main-${uid}`;
+          div.className = "block";
+          div.innerHTML = `<div class="str"></div><button class="bp3-button rm-xparser-default-drawio">drawio</button>`;
+          div.onclick = () => { focused = uid; };
+          container.append(div);
+        }
+        div.querySelector(".str").textContent = `${uid}: ${b.string}`;
+      }
+      document.getElementById("dump").textContent = [...blocks].map(([uid, b]) => `${uid} string=${JSON.stringify(b.string)}\n  xml=${(b.props["drawio/xml"] || "").length} chars, svg=${(b.props["drawio/svg"] || "").length} chars`).join("\n");
+    }
+    render();
+
+    const mod = await import("../../extension.js");
+    mod.default.onload({ extensionAPI });
+    window.__harness = { blocks, mod, extensionAPI, run: (label) => window.roamAlphaAPI.ui.commandPalette.commands.get(label)() };
+    const run = (label) => window.__harness.run(label);
+    document.getElementById("cmd-insert").onclick = () => run("draw.io: Insert diagram here");
+    document.getElementById("cmd-import").onclick = () => run("draw.io: Import .drawio file into this block");
+    document.getElementById("cmd-download").onclick = () => run("draw.io: Download diagram as .drawio");
+    document.getElementById("cmd-gallery").onclick = () => run("draw.io: Show all diagrams (gallery)");
+    document.getElementById("theme").onclick = () => document.body.classList.toggle("bp3-dark");
+  </script>
+</body>
+</html>

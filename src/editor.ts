@@ -218,7 +218,10 @@ function persist(f: Frame, session: Session, xml: string): Promise<void> {
       const diagram: DiagramData = { ...session.initial, xml, svg: svg || session.initial.svg };
       await saveDiagram(session.uid, diagram);
       session.initial = diagram;
-      if (session.dirtyXml === xml) session.dirtyXml = null;
+      if (session.dirtyXml === xml) {
+        session.dirtyXml = null;
+        f.post({ action: "status", messageKey: "allChangesSaved", modified: false });
+      }
       setStatus(session, `Saved ${new Date().toLocaleTimeString()}`);
       session.handlers.onSaved(session.uid);
     })
@@ -415,9 +418,18 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
   container.append(bar, canvas);
   document.body.append(container);
 
+  // The frame is never re-parented: moving an iframe in the DOM reloads its
+  // document. It stays in <body> and is laid over the modal's canvas area.
   const f = ensureFrame(settings);
-  f.iframe.classList.remove("rdi-frame-parked");
-  canvas.append(f.iframe);
+  const place = () => {
+    const rect = canvas.getBoundingClientRect();
+    Object.assign(f.iframe.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+  };
+  const placer = new ResizeObserver(place);
+  placer.observe(canvas);
+  window.addEventListener("resize", place);
+  f.iframe.classList.replace("rdi-frame-parked", "rdi-frame-active");
+  place();
 
   const session: Session = {
     uid,
@@ -471,10 +483,12 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
       f.listeners.delete(listener);
       // Park the frame with an empty diagram so the next open starts clean
       // and nothing of this block lingers on screen.
+      placer.disconnect();
+      window.removeEventListener("resize", place);
       if (frame === f) {
         f.post({ action: "load", xml: "", autosave: 0 });
-        f.iframe.classList.add("rdi-frame-parked");
-        document.body.append(f.iframe);
+        f.iframe.classList.replace("rdi-frame-active", "rdi-frame-parked");
+        f.iframe.removeAttribute("style");
       }
       container.remove();
     },
