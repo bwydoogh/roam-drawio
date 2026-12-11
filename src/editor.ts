@@ -7,14 +7,13 @@ import { roamLinkFromHref } from "./links.ts";
 import { decodeDataUri, dataUriToText, parseEditorEvent, type EditorEvent, type ExportAction, type HostAction } from "./protocol.ts";
 import { insertImageChild, loadDiagram, openInSidebar, pageTitleOfBlock, pageUidByTitle, saveDiagram } from "./roam.ts";
 import type { DiagramData } from "./schema.ts";
-import { getSettings, getStored, setStored, type Settings } from "./settings.ts";
+import { AUTOSAVE_DELAY_MS, getSettings, getStored, setStored, type Settings } from "./settings.ts";
 import { resolveTheme } from "./theme.ts";
 
 const LOG = "[roam-drawio]";
 
 /** The knobs a frame is created with; changing any of them needs a new frame. */
 interface FrameSpec {
-  source: string;
   ui: string;
   dark: boolean;
   lang: string;
@@ -35,15 +34,18 @@ interface Frame {
 let frame: Frame | null = null;
 
 function frameSpec(settings: Settings): FrameSpec {
-  return { source: settings.editorSource, ui: settings.editorUi, dark: resolveTheme() === "dark", lang: settings.langCode, grid: settings.gridMode };
+  return { ui: settings.editorUi, dark: resolveTheme() === "dark", lang: settings.langCode, grid: settings.gridMode };
 }
 
 function sameSpec(a: FrameSpec, b: FrameSpec): boolean {
-  return a.source === b.source && a.ui === b.ui && a.dark === b.dark && a.lang === b.lang && a.grid === b.grid;
+  return a.ui === b.ui && a.dark === b.dark && a.lang === b.lang && a.grid === b.grid;
 }
 
+/** Used only when the Bundled editor cannot be built. */
+const ONLINE_EDITOR = "https://embed.diagrams.net/";
+
 function onlineUrl(spec: FrameSpec): string {
-  const url = new URL(spec.source);
+  const url = new URL(ONLINE_EDITOR);
   const params: Record<string, string> = {
     embed: "1", proto: "json", configure: "1", spin: "1", libraries: "1",
     ui: spec.ui, dark: spec.dark ? "1" : "0", lang: spec.lang,
@@ -57,7 +59,7 @@ function configureFor(settings: Settings): Record<string, unknown> {
   return {
     compressXml: false,
     settingsName: "roam-drawio",
-    autosaveDelay: Math.min(settings.autosaveDelayMs, 1000),
+    autosaveDelay: AUTOSAVE_DELAY_MS,
     suppressNewWindows: true,
     // Only read when draw.io boots, hence `grid` in the FrameSpec: changing
     // the setting rebuilds the frame. A diagram that stores its own grid
@@ -73,14 +75,14 @@ function createFrame(spec: FrameSpec): Frame {
   iframe.setAttribute("allow", "clipboard-read; clipboard-write");
   let origin: string | null = null;
   let blobUrl: string | null = null;
-  const bundled = spec.source === "bundled" ? bundledFrameHtml({ ui: spec.ui, dark: spec.dark, lang: spec.lang, storage: storageSnapshot() }) : null;
+  const bundled = bundledFrameHtml({ ui: spec.ui, dark: spec.dark, lang: spec.lang, storage: storageSnapshot() });
   if (bundled) {
     iframe.sandbox.add("allow-scripts", "allow-popups", "allow-modals", "allow-downloads");
     blobUrl = URL.createObjectURL(new Blob([bundled], { type: "text/html" }));
     iframe.src = blobUrl;
   } else {
-    const url = onlineUrl({ ...spec, source: spec.source === "bundled" ? "https://embed.diagrams.net/" : spec.source });
-    if (spec.source === "bundled") console.warn(LOG, "bundled editor unavailable, using", url);
+    const url = onlineUrl(spec);
+    console.warn(LOG, "bundled editor unavailable, using", url);
     origin = new URL(url).origin;
     iframe.src = url;
   }
@@ -240,12 +242,12 @@ function persist(f: Frame, session: Session, xml: string): Promise<void> {
   return session.saving;
 }
 
-function scheduleSave(f: Frame, session: Session, settings: Settings): void {
+function scheduleSave(f: Frame, session: Session): void {
   if (session.timer !== null) window.clearTimeout(session.timer);
   session.timer = window.setTimeout(() => {
     session.timer = null;
     if (session.dirtyXml !== null) void persist(f, session, session.dirtyXml);
-  }, settings.autosaveDelayMs);
+  }, AUTOSAVE_DELAY_MS);
 }
 
 async function flush(f: Frame, session: Session): Promise<void> {
@@ -268,7 +270,7 @@ function followLink(href: string): void {
   if (/^https?:\/\//i.test(href)) window.open(href, "_blank", "noopener");
 }
 
-function handleEvent(f: Frame, session: Session, settings: Settings, event: EditorEvent): void {
+function handleEvent(f: Frame, session: Session, event: EditorEvent): void {
   if (session.closed) return;
   switch (event.event) {
     case "load":
@@ -281,7 +283,7 @@ function handleEvent(f: Frame, session: Session, settings: Settings, event: Edit
       if (!session.loaded) return;
       session.dirtyXml = event.xml;
       setStatus(session, "Unsaved changes");
-      scheduleSave(f, session, settings);
+      scheduleSave(f, session);
       return;
     case "save":
       if (!session.loaded) return;
@@ -450,7 +452,7 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
     status,
     closed: false,
   };
-  const listener = (event: EditorEvent) => handleEvent(f, session, settings, event);
+  const listener = (event: EditorEvent) => handleEvent(f, session, event);
   f.listeners.add(listener);
   imageButton.onclick = () => void insertAsImage(f, session, imageButton);
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Settings trimmed to six: "Autosave delay" (now fixed at 1 s) and "Editor
+  source" are gone; "Editor language" is a list; the `atlas` layout is no
+  longer offered.
 - Milestone 3: shape links to `[[Page]]` or `((uid))` open in the right sidebar;
   Import of `.drawio` / `.drawio.svg` / `.drawio.png`, Download as `.drawio`,
   Insert as image, Gallery with left-sidebar entry.

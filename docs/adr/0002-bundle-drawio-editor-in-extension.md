@@ -26,6 +26,11 @@ cannot be hosted next to the extension either.
 Option 2, with option 1 kept as a setting ("Editor source"). Both speak the
 same embed protocol, so the host code has one path.
 
+*Amended 2026-12-11:* the "Editor source" setting was removed. A free-text URL
+that receives every Diagram's XML was more risk than use once the Bundled
+editor worked. Option 1 survives only as the automatic fallback to
+`https://embed.diagrams.net/` when the bundle cannot be built.
+
 - `tools/vendor-drawio.mjs` downloads a pinned tag's `app.min.js`,
   `shapes-14-6-5.min.js`, `stencils.min.js`, `resources/dia.txt`,
   `styles/grapheditor.css` and `mxgraph/css/common.css` from jsDelivr, verifies

@@ -12,7 +12,7 @@ Glossary for the Roam Depot extension "Roam Draw.io". Terms only, no implementat
 - **Preview**: the read-only rendering of a Diagram shown inline in the Roam outline; it displays the Preview SVG.
 - **Editor**: the full-size draw.io editing surface, opened from a Preview.
 - **Editor frame**: the single sandboxed iframe that runs draw.io. It is created once, reused by every Editor session, and parked out of sight in between.
-- **Bundled editor**: the copy of draw.io shipped inside `extension.js`, as opposed to an online embed page configured through the "Editor source" setting.
+- **Bundled editor**: the copy of draw.io shipped inside `extension.js`, as opposed to draw.io's online embed page, which is only a fallback when the bundle cannot be built.
 - **Vendoring**: fetching the pinned draw.io release files that the Bundled editor is built from.
 - **Height override / Width override**: per-Diagram-block settings in the block text that size the Preview instead of the global maximum.
 - **Gallery**: the overview of every Diagram block in the graph.

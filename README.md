@@ -38,15 +38,13 @@ diagrams never leave your graph.
 
 ## Settings
 
-Maximum preview height and width, theme (auto / light / dark), autosave delay,
-editor layout, editor language, grid by default, and editor source.
+Maximum preview height and width, theme (auto / light / dark), editor layout,
+editor language, and grid by default.
 
-The default editor source `bundled` runs the draw.io copy shipped with this
-extension, with the general, UML, ER, BPMN, flowchart, basic and arrow shape
+The editor is the draw.io copy shipped with this extension, with the general, UML, ER, BPMN, flowchart, basic and arrow shape
 libraries. Other shape libraries, other interface languages and Mermaid import
 are loaded from the jsDelivr mirror of the same draw.io release when you are
-online. Set the editor source to `https://embed.diagrams.net/` to use the
-online editor instead.
+online.
 
 draw.io is © JGraph Ltd / draw.io AG, Apache License 2.0. This extension is not
 affiliated with or endorsed by them.

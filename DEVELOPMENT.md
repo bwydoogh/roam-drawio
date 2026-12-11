@@ -148,9 +148,7 @@ is the least verified part of this extension).
     the Editor makes room for it.
 17. **Gallery.** Left sidebar → "draw.io diagrams": every diagram with a
     thumbnail; sorting works; a tile opens the Editor.
-18. **Online source.** Set "Editor source" to `https://embed.diagrams.net/`:
-    steps 2 and 5 still work.
-19. **Multi-page.** Add a second page, draw on it, close: the Preview shows that
+18. **Multi-page.** Add a second page, draw on it, close: the Preview shows that
     page; the Download holds both.
 
 ## Release checklist

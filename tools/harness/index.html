@@ -30,7 +30,6 @@
       <button id="cmd-download">Download</button>
       <button id="cmd-gallery">Gallery</button>
       <button id="theme">Toggle dark</button>
-      <label>Editor source <input id="source" size="32" placeholder="bundled" /></label>
     </p>
     <div id="blocks"></div>
     <h4>Store</h4>
@@ -51,8 +50,6 @@
     const watches = new Map();
     const settings = new Map(Object.entries(JSON.parse(localStorage.getItem("harness-settings") || "{}")));
     const persistSettings = () => localStorage.setItem("harness-settings", JSON.stringify(Object.fromEntries(settings)));
-    document.getElementById("source").value = settings.get("editorSource") || "";
-    document.getElementById("source").onchange = (e) => { settings.set("editorSource", e.target.value); persistSettings(); };
 
     const notify = (uid) => { for (const cb of watches.get(uid) || []) cb(null, null); render(); };
     window.roamAlphaAPI = {

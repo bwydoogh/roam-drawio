@@ -1,17 +1,14 @@
 import type { ExtensionAPI } from "./roam-types.d.ts";
 
 export type ThemeSetting = "auto" | "light" | "dark";
-export type EditorUi = "min" | "sketch" | "kennedy" | "atlas" | "simple";
+export type EditorUi = "min" | "sketch" | "simple" | "kennedy";
 
 export interface Settings {
   maxPreviewHeight: number;
   maxPreviewWidth: number;
   theme: ThemeSetting;
-  autosaveDelayMs: number;
   editorUi: EditorUi;
   langCode: string;
-  /** "bundled" or a full URL of a draw.io embed page (e.g. https://embed.diagrams.net/). */
-  editorSource: string;
   gridMode: boolean;
 }
 
@@ -19,14 +16,17 @@ const DEFAULTS: Settings = {
   maxPreviewHeight: 500,
   maxPreviewWidth: 0,
   theme: "auto",
-  autosaveDelayMs: 1000,
   editorUi: "min",
   langCode: "en",
-  editorSource: "bundled",
   gridMode: true,
 };
 
-const EDITOR_UIS: EditorUi[] = ["min", "sketch", "kennedy", "atlas", "simple"];
+const EDITOR_UIS: EditorUi[] = ["min", "sketch", "simple", "kennedy"];
+/** draw.io UI languages offered in the panel; the first is the default. */
+const LANGUAGES = ["en", "nl", "fr", "de", "es", "it", "pt", "ja", "zh"];
+
+/** Wait after the last change before a diagram is written to the graph. */
+export const AUTOSAVE_DELAY_MS = 1000;
 
 let api: ExtensionAPI | null = null;
 
@@ -54,28 +54,16 @@ export function initSettings(extensionAPI: ExtensionAPI): void {
         action: { type: "select", items: ["auto", "light", "dark"] },
       },
       {
-        id: "autosaveDelayMs",
-        name: "Autosave delay (ms)",
-        description: "How long to wait after the last change before writing to the graph.",
-        action: { type: "input", placeholder: String(DEFAULTS.autosaveDelayMs) },
-      },
-      {
         id: "editorUi",
         name: "Editor layout",
-        description: "draw.io UI theme: min (default), sketch, kennedy, atlas or simple.",
+        description: "draw.io UI theme: min (default), sketch, simple or kennedy (classic).",
         action: { type: "select", items: EDITOR_UIS },
       },
       {
         id: "langCode",
         name: "Editor language",
-        description: "draw.io UI language code, e.g. en, nl, fr, de.",
-        action: { type: "input", placeholder: DEFAULTS.langCode },
-      },
-      {
-        id: "editorSource",
-        name: "Editor source",
-        description: "\"bundled\" runs the draw.io copy shipped with this extension (works offline). A URL such as https://embed.diagrams.net/ loads the online editor instead.",
-        action: { type: "input", placeholder: DEFAULTS.editorSource },
+        description: "Language of the draw.io interface. Languages other than English load when you are online.",
+        action: { type: "select", items: LANGUAGES },
       },
       {
         id: "gridMode",
@@ -93,23 +81,17 @@ function number(key: keyof Settings, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-function text(key: keyof Settings, fallback: string): string {
-  const raw = api?.settings.get(key);
-  return typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
-}
-
 export function getSettings(): Settings {
   const theme = api?.settings.get("theme");
   const ui = api?.settings.get("editorUi");
   const grid = api?.settings.get("gridMode");
+  const lang = api?.settings.get("langCode");
   return {
     maxPreviewHeight: number("maxPreviewHeight", DEFAULTS.maxPreviewHeight),
     maxPreviewWidth: number("maxPreviewWidth", DEFAULTS.maxPreviewWidth),
     theme: theme === "light" || theme === "dark" ? theme : "auto",
-    autosaveDelayMs: number("autosaveDelayMs", DEFAULTS.autosaveDelayMs),
     editorUi: EDITOR_UIS.includes(ui as EditorUi) ? (ui as EditorUi) : DEFAULTS.editorUi,
-    langCode: text("langCode", DEFAULTS.langCode),
-    editorSource: text("editorSource", DEFAULTS.editorSource),
+    langCode: typeof lang === "string" && LANGUAGES.includes(lang) ? lang : DEFAULTS.langCode,
     gridMode: typeof grid === "boolean" ? grid : DEFAULTS.gridMode,
   };
 }
