@@ -13,11 +13,11 @@ import { initSettings } from "./settings.ts";
 
 const BUTTON_SELECTOR = `button.bp3-button.rm-xparser-default-${COMPONENT}`;
 const COMMANDS = {
-  insert: "draw.io: Insert diagram here",
-  open: "draw.io: Open diagram editor",
-  import: "draw.io: Import .drawio file into this block",
-  download: "draw.io: Download diagram as .drawio",
-  gallery: "draw.io: Show all diagrams (gallery)",
+  insert: "Draw.io: Insert diagram here",
+  open: "Draw.io: Open diagram editor",
+  import: "Draw.io: Import .drawio file into this block",
+  download: "Draw.io: Download diagram as .drawio",
+  gallery: "Draw.io: Show all diagrams (gallery)",
 };
 
 let cleanup: (() => void) | null = null;

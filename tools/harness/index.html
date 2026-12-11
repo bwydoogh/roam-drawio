@@ -109,10 +109,10 @@
     mod.default.onload({ extensionAPI });
     window.__harness = { blocks, mod, extensionAPI, run: (label) => window.roamAlphaAPI.ui.commandPalette.commands.get(label)() };
     const run = (label) => window.__harness.run(label);
-    document.getElementById("cmd-insert").onclick = () => run("draw.io: Insert diagram here");
-    document.getElementById("cmd-import").onclick = () => run("draw.io: Import .drawio file into this block");
-    document.getElementById("cmd-download").onclick = () => run("draw.io: Download diagram as .drawio");
-    document.getElementById("cmd-gallery").onclick = () => run("draw.io: Show all diagrams (gallery)");
+    document.getElementById("cmd-insert").onclick = () => run("Draw.io: Insert diagram here");
+    document.getElementById("cmd-import").onclick = () => run("Draw.io: Import .drawio file into this block");
+    document.getElementById("cmd-download").onclick = () => run("Draw.io: Download diagram as .drawio");
+    document.getElementById("cmd-gallery").onclick = () => run("Draw.io: Show all diagrams (gallery)");
     document.getElementById("theme").onclick = () => document.body.classList.toggle("bp3-dark");
   </script>
 </body>

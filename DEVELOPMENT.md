@@ -167,7 +167,7 @@ Roam Depot metadata:
 
 ```json
 {
-  "name": "draw.io",
+  "name": "Roam Draw.io",
   "short_description": "draw.io diagrams with a sharp inline preview, the full editor with autosave (works offline), and lossless import and export of .drawio files.",
   "author": "Benny Wydooghe",
   "tags": ["drawio", "diagram", "flowchart", "uml"],

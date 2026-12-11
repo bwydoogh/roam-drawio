@@ -1,6 +1,6 @@
 # roam-drawio — Context
 
-Glossary for the Roam Depot extension "draw.io for Roam". Terms only, no implementation details.
+Glossary for the Roam Depot extension "Roam Draw.io". Terms only, no implementation details.
 
 ## Terms
 

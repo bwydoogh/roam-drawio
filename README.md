@@ -1,4 +1,4 @@
-# draw.io for Roam Research
+# Roam Draw.io
 
 draw.io (diagrams.net) diagrams inside Roam: a sharp inline preview, the full
 draw.io editor with autosave, and lossless import and export of `.drawio`
@@ -7,7 +7,7 @@ diagrams never leave your graph.
 
 ## Usage
 
-- Type `{{drawio}}` in a block, or run **draw.io: Insert diagram here** from the
+- Type `{{drawio}}` in a block, or run **Draw.io: Insert diagram here** from the
   command palette. Click the preview to draw.
 - Changes are saved automatically while you draw. **Save & close** returns to
   your notes.
@@ -17,7 +17,7 @@ diagrams never leave your graph.
 - Captions, tags and references typed next to the component are preserved.
 - `{{drawio: height=300}}` fixes the preview height for one block; `width=400`
   caps its width. Both can be combined.
-- **draw.io: Show all diagrams (gallery)**, also in the left sidebar, lists
+- **Draw.io: Show all diagrams (gallery)**, also in the left sidebar, lists
   every diagram in the graph.
 
 ## In the editor
@@ -31,9 +31,9 @@ diagrams never leave your graph.
 
 ## Files
 
-- **draw.io: Import .drawio file into this block** reads `.drawio`, `.xml`,
+- **Draw.io: Import .drawio file into this block** reads `.drawio`, `.xml`,
   `.drawio.svg` and `.drawio.png` files.
-- **draw.io: Download diagram as .drawio** saves the focused diagram; the file
+- **Draw.io: Download diagram as .drawio** saves the focused diagram; the file
   opens in any draw.io.
 
 ## Settings

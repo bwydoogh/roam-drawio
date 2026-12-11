@@ -33,7 +33,7 @@ let api: ExtensionAPI | null = null;
 export function initSettings(extensionAPI: ExtensionAPI): void {
   api = extensionAPI;
   extensionAPI.settings.panel.create({
-    tabTitle: "draw.io",
+    tabTitle: "Roam Draw.io",
     settings: [
       {
         id: "maxPreviewHeight",
