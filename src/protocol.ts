@@ -21,7 +21,9 @@ export interface LoadAction {
 export interface ExportAction {
   action: "export";
   format: "svg" | "xmlsvg" | "png" | "xmlpng" | "xml";
-  xml?: string;
+  // Deliberately no `xml`: draw.io would load it with setFileData before
+  // exporting, resetting selection, undo history and any gesture in progress.
+  // The export always renders what the Editor frame currently holds.
   /** Correlates the matching `export` event; echoed back in `message`. */
   requestId?: string;
   embedImages?: boolean;

@@ -210,7 +210,9 @@ function persist(f: Frame, session: Session, xml: string): Promise<void> {
       setStatus(session, "Saving…");
       let svg = "";
       try {
-        const result = await requestExport(f, session, { format: "svg", xml, embedImages: true, currentPage: true, border: 8 });
+        // No `xml` in the export: draw.io answers one with setFileData, which
+        // replaces the whole document and drops a drag that is under way.
+        const result = await requestExport(f, session, { format: "svg", embedImages: true, currentPage: true, border: 8 });
         svg = dataUriToText(result.data);
       } catch (error) {
         console.warn(LOG, "svg export failed; saving xml only", error);
@@ -303,8 +305,7 @@ function handleEvent(f: Frame, session: Session, settings: Settings, event: Edit
 async function insertAsImage(f: Frame, session: Session, button: HTMLButtonElement): Promise<void> {
   button.disabled = true;
   try {
-    const xml = session.dirtyXml ?? session.initial.xml;
-    const result = await requestExport(f, session, { format: "png", xml, scale: 2, border: 16, transparent: false, currentPage: true });
+    const result = await requestExport(f, session, { format: "png", scale: 2, border: 16, transparent: false, currentPage: true });
     const { bytes } = decodeDataUri(result.data);
     await insertImageChild(session.uid, new Blob([bytes as BlobPart], { type: "image/png" }));
     button.textContent = "Image inserted";
