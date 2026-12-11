@@ -18,6 +18,8 @@ interface FrameSpec {
   ui: string;
   dark: boolean;
   lang: string;
+  /** "Grid on by default"; part of the spec because draw.io reads it at boot. */
+  grid: boolean;
 }
 
 interface Frame {
@@ -33,11 +35,11 @@ interface Frame {
 let frame: Frame | null = null;
 
 function frameSpec(settings: Settings): FrameSpec {
-  return { source: settings.editorSource, ui: settings.editorUi, dark: resolveTheme() === "dark", lang: settings.langCode };
+  return { source: settings.editorSource, ui: settings.editorUi, dark: resolveTheme() === "dark", lang: settings.langCode, grid: settings.gridMode };
 }
 
 function sameSpec(a: FrameSpec, b: FrameSpec): boolean {
-  return a.source === b.source && a.ui === b.ui && a.dark === b.dark && a.lang === b.lang;
+  return a.source === b.source && a.ui === b.ui && a.dark === b.dark && a.lang === b.lang && a.grid === b.grid;
 }
 
 function onlineUrl(spec: FrameSpec): string {
@@ -57,6 +59,10 @@ function configureFor(settings: Settings): Record<string, unknown> {
     settingsName: "roam-drawio",
     autosaveDelay: Math.min(settings.autosaveDelayMs, 1000),
     suppressNewWindows: true,
+    // Only read when draw.io boots, hence `grid` in the FrameSpec: changing
+    // the setting rebuilds the frame. A diagram that stores its own grid
+    // state keeps it; this is the default for diagrams that do not.
+    defaultGridEnabled: settings.gridMode,
     darkColor: "#1e1e1e",
   };
 }
