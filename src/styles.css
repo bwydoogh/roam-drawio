@@ -71,13 +71,13 @@
   border: 0;
   background: transparent;
 }
-/* The pre-warmed frame lives in the body while no Editor is open. */
+/* The pre-warmed frame lives in the body while no Editor is open. Its size
+   and position are inline styles (parkFrame in editor.ts): they must hold
+   before this stylesheet is applied. */
 .rdi-frame-parked {
   position: fixed;
   left: -10000px;
   top: 0;
-  width: 1200px;
-  height: 800px;
   border: 0;
   visibility: hidden;
   pointer-events: none;

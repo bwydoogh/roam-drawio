@@ -69,9 +69,28 @@ function configureFor(settings: Settings): Record<string, unknown> {
   };
 }
 
+/**
+ * Moves the frame off-screen. Its geometry is set inline, never left to
+ * extension.css: Roam can apply the stylesheet after the frame exists, and an
+ * unstyled iframe is 300x150. draw.io clamps its floating windows (Shapes,
+ * Format) into the viewport on every resize and never moves them back, so one
+ * moment at a small size leaves them piled up in the top-left corner. For the
+ * same reason a parked frame keeps the size it last had on screen.
+ */
+function parkFrame(iframe: HTMLIFrameElement): void {
+  iframe.classList.remove("rdi-frame-active");
+  iframe.classList.add("rdi-frame-parked");
+  const style = iframe.style;
+  if (!style.width) {
+    style.width = `${Math.max(800, window.innerWidth)}px`;
+    style.height = `${Math.max(500, window.innerHeight - 40)}px`;
+  }
+  Object.assign(style, { position: "fixed", left: "-10000px", top: "0", border: "0", visibility: "hidden", pointerEvents: "none" });
+}
+
 function createFrame(spec: FrameSpec): Frame {
   const iframe = document.createElement("iframe");
-  iframe.className = "rdi-frame-parked";
+  parkFrame(iframe);
   iframe.setAttribute("allow", "clipboard-read; clipboard-write");
   let origin: string | null = null;
   let blobUrl: string | null = null;
@@ -437,8 +456,9 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
   const placer = new ResizeObserver(place);
   placer.observe(canvas);
   window.addEventListener("resize", place);
-  f.iframe.classList.replace("rdi-frame-parked", "rdi-frame-active");
   place();
+  f.iframe.classList.replace("rdi-frame-parked", "rdi-frame-active");
+  Object.assign(f.iframe.style, { visibility: "", pointerEvents: "" });
 
   const session: Session = {
     uid,
@@ -496,8 +516,7 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
       window.removeEventListener("resize", place);
       if (frame === f) {
         f.post({ action: "load", xml: "", autosave: 0 });
-        f.iframe.classList.replace("rdi-frame-active", "rdi-frame-parked");
-        f.iframe.removeAttribute("style");
+        parkFrame(f.iframe);
       }
       container.remove();
     },
