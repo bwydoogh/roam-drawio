@@ -38,7 +38,8 @@ npm run build && npm run check
 
 Then walk the manual checklist. `src/frame.ts` leans on draw.io internals
 (`App.main`, `mxscript`, `urlParams`, `EditorUi.prototype.addEmbedButtons` /
-`addBeforeUnloadListener`, `mxStencilRegistry`), and `tools/vendor-drawio.mjs`
+`addBeforeUnloadListener`, `mxStencilRegistry`, and for the Reference icon
+`Graph.prototype.createLinkOverlay` / `createSvgImageExport` / `isCustomLink`), and `tools/vendor-drawio.mjs`
 on the layout of `stencils.min.js`; both fail loudly when upstream moves.
 
 ### Bundle size
@@ -142,13 +143,21 @@ is the least verified part of this extension).
 14. **Download.** "Download diagram as .drawio", open the file in draw.io
     desktop or app.diagrams.net: identical diagram, all pages.
 15. **Insert as image.** A child block `![](url)` appears showing a PNG.
-16. **Links.** Put `[[Some Page]]` in a label: the Diagram block appears in that
+16. **Roam reference.** In the Editor, with nothing selected, click "Roam
+    reference", search a page and press Enter: a shape with its title and a blue
+    icon appears, and the Diagram block is in that page's linked references after
+    the save. Repeat on a selected shape with a block, with a page that does not
+    exist yet, and with `((uid))` pasted. Search is case-insensitive and quick in
+    a large graph. Rename the page, reopen the diagram: the link under the shape
+    shows the new title. Delete it: the icon turns grey on the next open. The
+    Preview shows the icons, "Insert as image" does not.
+17. **Links.** Put `[[Some Page]]` in a label: the Diagram block appears in that
     page's linked references. Give a shape the link `[[Some Page]]`, select the
     shape and click the link under it: the page opens in the right sidebar and
     the Editor makes room for it.
-17. **Gallery.** Left sidebar → "draw.io diagrams": every diagram with a
+18. **Gallery.** Left sidebar → "draw.io diagrams": every diagram with a
     thumbnail; sorting works; a tile opens the Editor.
-18. **Multi-page.** Add a second page, draw on it, close: the Preview shows that
+19. **Multi-page.** Add a second page, draw on it, close: the Preview shows that
     page; the Download holds both.
 
 ## Release checklist

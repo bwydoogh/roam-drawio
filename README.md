@@ -24,8 +24,14 @@ diagrams never leave your graph.
 
 - **Insert as image** uploads a PNG of the diagram to Roam and adds it as a
   child block.
-- Give a shape the link `[[Some Page]]` or `((block-uid))` (Edit link): clicking
-  that link in the editor opens the page or block in Roam's right sidebar,
+- **Roam reference** links the selected shapes to a Roam page or block: search,
+  paste a `((ref))`, or create a new page. With nothing selected it adds a new
+  shape. An empty shape takes the page title or block text as its label. The
+  diagram shows up in the target's linked references, and the link keeps
+  working when the page is renamed.
+- A small icon marks every shape with a Roam reference: blue for a page, green
+  for a block, grey when the target was deleted.
+- Select such a shape and click the link below it: that opens the page or block in Roam's right sidebar,
   which stays visible next to the editor.
 - Diagrams can have several pages; the preview shows the page you last worked on.
 

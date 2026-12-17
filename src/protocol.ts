@@ -44,7 +44,27 @@ export interface StatusAction {
   modified?: boolean;
 }
 
-export type HostAction = ConfigureAction | LoadAction | ExportAction | StatusAction | { action: "exit" };
+/** What a shape link points at, for the icon and the link hint in the Editor frame. */
+export interface RefInfo {
+  kind: "page" | "block" | "missing";
+  title: string;
+}
+
+// Extension-private actions, answered by frame.ts and never seen by draw.io.
+export interface RefsAction { action: "rdi-refs"; refs: Record<string, RefInfo> }
+export interface GetSelectionAction { action: "rdi-get-selection" }
+/** Puts a link on every selected shape, or on a new one; null removes it. */
+export interface SetLinkAction { action: "rdi-set-link"; link: string | null; label: string }
+
+export type HostAction =
+  | ConfigureAction
+  | LoadAction
+  | ExportAction
+  | StatusAction
+  | RefsAction
+  | GetSelectionAction
+  | SetLinkAction
+  | { action: "exit" };
 
 export interface ConfigureEvent { event: "configure" }
 export interface InitEvent { event: "init" }
@@ -64,6 +84,16 @@ export interface OpenLinkEvent { event: "openLink"; href: string; target?: strin
 /** Extension-private: the frame's localStorage shim mirrors a key to the host. */
 export interface StorageEvent { event: "rdi-storage"; key: string; value: string | null }
 
+/** Extension-private: answers `rdi-get-selection`. */
+export interface SelectionEvent {
+  event: "rdi-selection";
+  /** Selected cells, and how many of those may be edited. */
+  count: number;
+  editable: number;
+  /** The distinct links on the editable ones. */
+  links: string[];
+}
+
 export type EditorEvent =
   | ConfigureEvent
   | InitEvent
@@ -73,7 +103,8 @@ export type EditorEvent =
   | ExitEvent
   | ExportEvent
   | OpenLinkEvent
-  | StorageEvent;
+  | StorageEvent
+  | SelectionEvent;
 
 /** Parses a raw postMessage payload; null for anything that is not one of ours. */
 export function parseEditorEvent(data: unknown): EditorEvent | null {

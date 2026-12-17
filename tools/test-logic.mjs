@@ -5,6 +5,7 @@ import { hasDiagramProps, mergeDiagramProps, readDiagram } from "../src/schema.t
 import {
   expandDiagrams,
   extractLabels,
+  extractLinks,
   inflateDiagram,
   isEmptyDiagram,
   isMxFile,
@@ -15,7 +16,8 @@ import {
   xmlFromSvg,
 } from "../src/diagram.ts";
 import { dataUriToText, decodeDataUri, parseEditorEvent } from "../src/protocol.ts";
-import { findRoamLinks, roamLinkFromHref } from "../src/links.ts";
+import { findRoamLinks, mirrorRefs, plainRoamText, refLink, roamLinkFromHref } from "../src/links.ts";
+import { escapeRegExp, rankPages } from "../src/search.ts";
 
 const MODEL =
   '<mxGraphModel dx="1" dy="1" grid="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
@@ -169,4 +171,40 @@ test("findRoamLinks recognises pages, tags and block refs", () => {
   assert.deepEqual(roamLinkFromHref("#todo"), { kind: "page", target: "todo" });
   assert.equal(roamLinkFromHref("https://example.com"), null);
   assert.equal(roamLinkFromHref("https://example.com/docs#section"), null);
+});
+
+test("reference links resolve by uid, Daily Notes pages included", () => {
+  assert.deepEqual(roamLinkFromHref(refLink("abcDEF_-9")), { kind: "block", target: "abcDEF_-9" });
+  assert.deepEqual(roamLinkFromHref(refLink("12-17-2026")), { kind: "block", target: "12-17-2026" });
+  assert.deepEqual(roamLinkFromHref("https://roamresearch.com/#/app/g/page/12-17-2026"), { kind: "block", target: "12-17-2026" });
+  assert.equal(roamLinkFromHref("https://example.com/a"), null);
+});
+
+test("extractLinks finds distinct shape links, not linkTarget", () => {
+  const xml = '<UserObject label="a" link="((abcdefghi))" id="2"><mxCell/></UserObject><object link="https://x.y/?a=1&amp;b=2" linkTarget="_blank" id="3"/><UserObject link="((abcdefghi))"/><UserObject linkTarget="_self"/>';
+  assert.deepEqual(extractLinks(xml), ["((abcdefghi))", "https://x.y/?a=1&b=2"]);
+});
+
+test("plainRoamText drops reference markup and shortens", () => {
+  assert.equal(plainRoamText("{{[[TODO]]}} call [[Jan]] about #budget and #[[Q1 plan]] **now** ((abcdefghi))"), "call Jan about budget and Q1 plan now");
+  assert.equal(plainRoamText("see [the site](https://x.y/a_(b)) in C# code"), "see the site in C# code");
+  assert.equal(plainRoamText("[[a]] b"), "a b");
+  assert.equal([...plainRoamText("x".repeat(200))].length, 80);
+  assert.deepEqual(findRoamLinks(plainRoamText("[[A]] #b #[[c d]] ((abcdefghi))")), []);
+});
+
+test("mirrorRefs adds each target once and skips what a label already references", () => {
+  const page = { uid: "p1", kind: "page", text: "Project X" };
+  const block = { uid: "abcdefghi", kind: "block", text: "hello" };
+  assert.deepEqual(mirrorRefs(["Start"], [page, page, block]), ["[[Project X]]", "((abcdefghi))"]);
+  assert.deepEqual(mirrorRefs(["see [[Project X]]", "((abcdefghi))"], [page, block]), []);
+  assert.deepEqual(mirrorRefs(["#todo"], [{ uid: "p2", kind: "page", text: "todo" }]), []);
+});
+
+test("rankPages puts exact, then prefix matches first and needs every word", () => {
+  const pages = ["My project", "Project plan", "project", "Plan B", "Planned project"].map((title) => ({ title, uid: title }));
+  assert.deepEqual(rankPages(pages, "project", 10).map((p) => p.title), ["project", "Project plan", "My project", "Planned project"]);
+  assert.deepEqual(rankPages(pages, "project plan", 10).map((p) => p.title), ["Project plan", "Planned project"]);
+  assert.deepEqual(rankPages(pages, " ", 10), []);
+  assert.ok(new RegExp(escapeRegExp("a.b(c)[d]\\")).test("a.b(c)[d]\\"));
 });

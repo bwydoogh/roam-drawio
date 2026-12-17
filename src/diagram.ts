@@ -115,6 +115,16 @@ export function extractLabels(xml: string): string[] {
   return labels;
 }
 
+/** Every distinct shape link in the file, document order. Expanded XML, like `extractLabels`. */
+export function extractLinks(xml: string): string[] {
+  const links = new Set<string>();
+  for (const m of xml.matchAll(/<(?:UserObject|object)\b([^>]*)>/g)) {
+    const raw = /\slink="([^"]*)"/.exec(m[1])?.[1];
+    if (raw) links.add(decodeEntities(raw));
+  }
+  return [...links];
+}
+
 /** True when no page holds anything beyond draw.io's two default root cells. */
 export function isEmptyDiagram(xml: string): boolean {
   if (!xml.trim()) return true;

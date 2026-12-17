@@ -28,6 +28,8 @@ This is the draw.io sibling of `roam-better-excalidraw`; tooling, conventions an
 - `src/schema.ts` — pure props schema (ADR 0001): read a Diagram from any key spelling, merge it back over existing props. Tested.
 - `src/protocol.ts` — pure: types and parsing for the subset of draw.io's embed protocol we use. Tested.
 - `src/links.ts` — pure: Roam links in text and in the hrefs draw.io asks us to open. Tested.
+- `src/search.ts` — pure: ranking for the Reference picker. Tested.
+- `src/refPicker.ts` — the Reference picker; returns a choice, `editor.ts` applies it.
 - `src/roam.ts` — the only module that touches `window.roamAlphaAPI`. `saveDiagram` is read-merge-write.
 - `src/preview.ts` — inline Preview: the Preview SVG through an `<img>`, hosts tracked per uid, pull-watch refresh.
 - `src/editor.ts` — the modal Editor, the Editor frame's lifecycle, the protocol client, debounced autosave.
@@ -52,6 +54,9 @@ This is the draw.io sibling of `roam-better-excalidraw`; tooling, conventions an
 - **`urlParams` must be a plain writable object.** draw.io writes derived flags into it (`stealth=1` turns the cloud storages off).
 - **draw.io's beforeunload prompt is disabled** (`addBeforeUnloadListener` no-op) and every save is acknowledged with a `status` action; otherwise reloading Roam asks about unsaved changes in a frame the user cannot see.
 - **An opaque-origin frame has no `localStorage`.** The shim in `frame.ts` mirrors writes to the host, which stores them in the extension settings and hands them back when the next frame is built.
+- **Roam references are stored as `link="((uid))"`, for pages too.** The Text mirror needs `[[Title]]` for a page, so `saveDiagram` resolves every link at save time. Daily Notes uids are dates (`12-17-2026`), not 9 characters.
+- **The Reference icon is draw.io's own link overlay** (`showLinkIcons`, forced on in `frame.ts`), not a cell, so it stays out of the Diagram XML. draw.io adds and removes these overlays but never updates them; `redrawRefs` drops stale ones. The host sends `rdi-refs` before `load`, because the frame cannot tell a page from a block by uid.
+- **`rdi-*` messages are ours.** `frame.ts` handles them in a listener registered before draw.io's and stops propagation; draw.io answers unknown actions with an error.
 - **Relative URLs do not resolve in a blob document.** XHR, fetch, script and image URLs are served from memory or rewritten to the pinned jsDelivr path.
 - **Custom `{{name}}` components render as an inert `<button class="bp3-button rm-xparser-default-name">`.** The argument (`: height=400`) is not in the DOM; read the block string via the API. The block uid is the last 9 characters of the closest `id^="block-input-"` ancestor, unless the button sits in a `.rm-block-ref[data-uid]`.
 - **The MutationObserver must not re-mount.** `upgradeButton` marks the button with `data-rdi-mounted`.

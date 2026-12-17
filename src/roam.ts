@@ -3,7 +3,10 @@
 import type { RoamPullBlock } from "./roam-types.d.ts";
 import { mergeDiagramProps, readDiagram, type DiagramData } from "./schema.ts";
 import { buildMirror, withMirror } from "./blockString.ts";
-import { expandDiagrams, extractLabels } from "./diagram.ts";
+import { expandDiagrams, extractLabels, extractLinks } from "./diagram.ts";
+import { mirrorRefs, roamLinkFromHref, type RoamTarget } from "./links.ts";
+import type { RefInfo } from "./protocol.ts";
+import { escapeRegExp, matchesWords, searchWords, type PageHit } from "./search.ts";
 
 const PULL_PATTERN = "[:block/uid :block/string :block/props]";
 const LOG = "[roam-drawio]";
@@ -33,11 +36,14 @@ export function loadDiagram(uid: string): DiagramData {
  * is ever rewritten, so concurrent caption edits are never lost.
  */
 export async function saveDiagram(uid: string, diagram: DiagramData): Promise<void> {
-  const labels = extractLabels(await expandDiagrams(diagram.xml));
+  const expanded = await expandDiagrams(diagram.xml);
+  const labels = extractLabels(expanded);
+  // A block that references itself would show up in its own references.
+  const targets = extractLinks(expanded).map(resolveLink).filter((t): t is RoamTarget => t !== null && t.uid !== uid);
   const fresh = pullBlock(uid);
   if (!fresh) throw new Error(`block ${uid} no longer exists`);
   const currentString = fresh[":block/string"] ?? "";
-  const nextString = withMirror(currentString, buildMirror(labels));
+  const nextString = withMirror(currentString, buildMirror([...labels, ...mirrorRefs(labels, targets)]));
   const block: { uid: string; string?: string; props: Record<string, unknown> } = {
     uid,
     props: mergeDiagramProps(fresh[":block/props"], diagram),
@@ -177,6 +183,99 @@ export function pageUidByTitle(title: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** What a shape link points at now; null for an ordinary link or a deleted target. */
+export function resolveLink(href: string): RoamTarget | null {
+  const link = roamLinkFromHref(href);
+  if (!link) return null;
+  const uid = link.kind === "page" ? pageUidByTitle(link.target) : link.target;
+  return uid ? resolveUid(uid) : null;
+}
+
+export function resolveUid(uid: string): RoamTarget | null {
+  try {
+    const entity = window.roamAlphaAPI.pull("[:block/uid :block/string :node/title]", [":block/uid", uid]);
+    const title = entity?.[":node/title"];
+    if (title !== undefined) return { uid, kind: "page", text: title };
+    const string = entity?.[":block/string"];
+    return string === undefined ? null : { uid, kind: "block", text: string };
+  } catch (error) {
+    console.warn(LOG, "resolve failed", uid, error);
+    return null;
+  }
+}
+
+/** The Roam references among a Diagram's shape links, keyed by the link itself. */
+export async function refsInDiagram(xml: string): Promise<Record<string, RefInfo>> {
+  const refs: Record<string, RefInfo> = {};
+  for (const href of extractLinks(await expandDiagrams(xml))) {
+    if (!roamLinkFromHref(href)) continue;
+    const target = resolveLink(href);
+    refs[href] = target ? { kind: target.kind, title: target.text } : { kind: "missing", title: "Deleted page or block" };
+  }
+  return refs;
+}
+
+export function listPages(): PageHit[] {
+  try {
+    const rows = window.roamAlphaAPI.q("[:find ?title ?uid :where [?p :node/title ?title] [?p :block/uid ?uid]]") as Array<[string, string]>;
+    return rows.map(([title, uid]) => ({ title, uid }));
+  } catch (error) {
+    console.warn(LOG, "listPages failed", error);
+    return [];
+  }
+}
+
+export interface BlockHit {
+  uid: string;
+  string: string;
+  page: string;
+}
+
+/** Blocks holding every word of the query, newest edit first. */
+export function searchBlocks(query: string, limit: number): BlockHit[] {
+  const words = searchWords(query);
+  // The database filters on the most selective word, the rest is cheap here.
+  const key = words.reduce((a, b) => (b.length > a.length ? b : a), "");
+  if (!key) return [];
+  const find = (predicate: string, input: string) =>
+    window.roamAlphaAPI.q(
+      `[:find ?uid ?string ?title ?edited
+        :in $ ?key
+        :where
+        [?b :block/string ?string]
+        ${predicate}
+        [?b :block/uid ?uid]
+        [?b :edit/time ?edited]
+        [?b :block/page ?p]
+        [?p :node/title ?title]]`,
+      input,
+    ) as Array<[string, string, string, number]>;
+  let rows: Array<[string, string, string, number]>;
+  try {
+    rows = find("[(re-pattern ?key) ?re] [(re-find ?re ?string)]", `(?i)${escapeRegExp(key)}`);
+  } catch (error) {
+    console.warn(LOG, "case-insensitive search failed; matching case", error);
+    try {
+      rows = find("[(clojure.string/includes? ?string ?key)]", query.trim());
+    } catch (fallbackError) {
+      console.warn(LOG, "searchBlocks failed", fallbackError);
+      return [];
+    }
+  }
+  return rows
+    .filter(([, string]) => matchesWords(string, words))
+    .sort((a, b) => b[3] - a[3])
+    .slice(0, limit)
+    .map(([uid, string, page]) => ({ uid, string, page }));
+}
+
+/** Creates a page and returns its uid (Roam picks its own for a Daily Notes title). */
+export async function createPage(title: string): Promise<string> {
+  const uid = window.roamAlphaAPI.util.generateUID();
+  await window.roamAlphaAPI.data.page.create({ page: { title, uid } });
+  return pageUidByTitle(title) ?? uid;
 }
 
 export function openInSidebar(uid: string): void {

@@ -46,6 +46,8 @@
       ["blk000001", { string: "{{drawio}} imported sample #demo", props: { "drawio/xml": SAMPLE, "drawio/svg": "", "drawio/instance-id": "seed", "drawio/version": "1" }, page: "Harness page", created: Date.now() - 86400e3, edited: Date.now() - 3600e3 }],
       ["blk000002", { string: "{{drawio: height=200}}", props: {}, page: "Harness page", created: Date.now(), edited: Date.now() }],
     ]);
+    const pages = new Map([["pageuid01", "Project X"], ["pageuid02", "Project Y & <co>"], ["12-17-2026", "December 17th, 2026"]]);
+    blocks.set("blk000003", { string: "Call [[Jan]] about the **budget** #urgent", props: {}, page: "Project X", created: Date.now(), edited: Date.now(), plain: true });
     let focused = "blk000002";
     const watches = new Map();
     const settings = new Map(Object.entries(JSON.parse(localStorage.getItem("harness-settings") || "{}")));
@@ -54,19 +56,22 @@
     const notify = (uid) => { for (const cb of watches.get(uid) || []) cb(null, null); render(); };
     window.roamAlphaAPI = {
       pull(pattern, [, uid]) {
+        if (pages.has(uid)) return { ":block/uid": uid, ":node/title": pages.get(uid) };
         const b = blocks.get(uid);
         return b ? { ":block/uid": uid, ":block/string": b.string, ":block/props": structuredClone(b.props) } : null;
       },
       q(query, ...inputs) {
         if (query.includes(":find ?t .")) { const b = blocks.get(inputs[0]); return b ? b.page : null; }
-        if (query.includes(":find ?u .")) return inputs[0] === "Project X" ? "pageuid01" : null;
+        if (query.includes(":find ?u .")) return [...pages].find(([, title]) => title === inputs[0])?.[0] ?? null;
+        if (query.includes(":find ?title ?uid")) return [...pages].map(([uid, title]) => [title, uid]);
+        if (query.includes("re-find")) { const re = new RegExp(inputs[0].replace("(?i)", ""), "i"); return [...blocks].filter(([, b]) => re.test(b.string)).map(([uid, b]) => [uid, b.string, b.page, b.edited]); }
         if (query.includes("clojure.string/includes?")) return [...blocks].map(([uid, b]) => [uid, b.string, b.page, b.created, b.edited]);
         return [];
       },
       util: { generateUID: () => Math.random().toString(36).slice(2, 11).padEnd(9, "x") },
       file: { upload: async ({ file }) => { const url = URL.createObjectURL(file); console.log("upload", file.name, file.size); return url; } },
       data: {
-        page: { create: async () => {} },
+        page: { create: async ({ page }) => { pages.set(page.uid, page.title); } },
         block: {
           update: async ({ block }) => { const b = blocks.get(block.uid); if (block.string !== undefined) b.string = block.string; if (block.props) b.props = block.props; b.edited = Date.now(); notify(block.uid); },
           create: async ({ location, block }) => { blocks.set(block.uid, { string: block.string, props: {}, page: "Harness page", created: Date.now(), edited: Date.now() }); render(); },
@@ -92,7 +97,7 @@
           div = document.createElement("div");
           div.id = `block-input-main-${uid}`;
           div.className = "block";
-          div.innerHTML = `<div class="str"></div><button class="bp3-button rm-xparser-default-drawio">drawio</button>`;
+          div.innerHTML = `<div class="str"></div>${b.plain ? "" : `<button class="bp3-button rm-xparser-default-drawio">drawio</button>`}`;
           div.onclick = () => { focused = uid; };
           container.append(div);
         }
@@ -104,7 +109,7 @@
 
     const mod = await import("../../extension.js");
     mod.default.onload({ extensionAPI });
-    window.__harness = { blocks, mod, extensionAPI, run: (label) => window.roamAlphaAPI.ui.commandPalette.commands.get(label)() };
+    window.__harness = { blocks, pages, mod, extensionAPI, run: (label) => window.roamAlphaAPI.ui.commandPalette.commands.get(label)() };
     const run = (label) => window.__harness.run(label);
     document.getElementById("cmd-insert").onclick = () => run("Draw.io: Insert diagram here");
     document.getElementById("cmd-import").onclick = () => run("Draw.io: Import .drawio file into this block");

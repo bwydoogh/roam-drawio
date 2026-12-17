@@ -83,6 +83,54 @@
   pointer-events: none;
 }
 
+/* Reference picker; above the Editor frame. ------------------------------ */
+.rdi-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1002;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 16px 16px;
+  background: rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+.rdi-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 60vh;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  color: #182026;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  font-size: 14px;
+}
+.rdi-dark .rdi-picker { background: #2b2b2b; color: #ddd; }
+.rdi-picker-heading { padding: 10px 14px 0; font-size: 12px; opacity: 0.65; }
+.rdi-picker-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 14px 0; }
+.rdi-picker-current span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdi-dark .rdi-picker .bp3-button { color: inherit; }
+.rdi-picker-input {
+  margin: 8px 14px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.rdi-picker-input:focus { border-color: #137cbd; box-shadow: 0 0 0 1px #137cbd; }
+.rdi-picker-list { overflow-y: auto; border-top: 1px solid rgba(128, 128, 128, 0.25); padding: 4px 0; }
+.rdi-picker-row { display: flex; align-items: center; gap: 8px; padding: 6px 14px; cursor: pointer; }
+.rdi-picker-row[aria-selected="true"] { background: rgba(19, 124, 189, 0.15); }
+.rdi-picker-row .bp3-icon { flex: 0 0 auto; opacity: 0.6; }
+.rdi-picker-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdi-picker-detail { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: 0.6; }
+.rdi-picker-empty { padding: 12px 14px; opacity: 0.6; }
+
 /* Gallery --------------------------------------------------------------- */
 .rdi-gallery-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
 .rdi-gallery-grid {

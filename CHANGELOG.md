@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Roam reference: link shapes to a Roam page or block from a search box in the
+  Editor. Linked shapes carry a small icon, the link survives a page rename,
+  and links typed on a shape now count as references in Roam too.
 - Settings trimmed to six: "Autosave delay" (now fixed at 1 s) and "Editor
   source" are gone; "Editor language" is a list; the `atlas` layout is no
   longer offered.

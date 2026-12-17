@@ -8,6 +8,8 @@
 // localStorage, no cookies, no relative URLs. Everything is served from the
 // in-memory map below or, when online, from the jsDelivr mirror.
 
+import type { RefInfo } from "./protocol.ts";
+
 export interface FrameConfig {
   ui: string;
   dark: boolean;
@@ -184,9 +186,173 @@ declare global {
   };
   w.mxinclude = () => {};
 
+  // --- Roam references: shape links of the form ((uid)) or [[Page]] -------
+  // They are treated as draw.io "custom links": shown by title, opened by the
+  // host, and never resolved against the frame's own URL. draw.io's link icons
+  // (off by default) carry the marker; they are overlays, not cells, so they
+  // are not part of the Diagram XML.
+  type Cell = { value: unknown; overlays?: Array<{ isLinkOverlay?: boolean; rdiHref?: string }> | null };
+  type CellState = {
+    cell: Cell;
+    view: { scale: number };
+    overlays?: { visit(visitor: (key: unknown, shape: { overlay: { isLinkOverlay?: boolean; image: { src: string } }; bounds: { x: number; y: number; width: number; height: number } }) => void): void } | null;
+  };
+  // draw.io is untyped; `any` stays inside this section.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Any = any;
+  let refs: Record<string, RefInfo> = {};
+  let graph: Any = null;
+  let markSvg = false;
+  const isRef = (href: unknown): href is string => typeof href === "string" && /^(?:\(\([\w-]+\)\)|#?\[\[.+\]\])$/.test(href);
+
+  const REF_COLORS = { page: "#137cbd", block: "#0f9960", missing: "#8a9ba8" };
+  const REF_GLYPHS = {
+    page: '<path d="M5 3.5h4l2.5 2.5v6.500H5z"/><path d="M8.800 3.500V6.300h2.700"/>',
+    block: '<circle cx="5" cy="8" r="1.100" fill="#fff"/><path d="M8 6.500h4M8 9.500h3"/>',
+    missing: '<path d="M5.500 5.500l5 5M10.500 5.500l-5 5"/>',
+  };
+  const refIcon = (kind: RefInfo["kind"]) =>
+    `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x=".5" y=".5" width="15" height="15" rx="4" fill="${REF_COLORS[kind]}"/><g fill="none" stroke="#fff" stroke-width="1.200" stroke-linecap="round" stroke-linejoin="round">${REF_GLYPHS[kind]}</g></svg>`)}`;
+  const refInfo = (href: string): RefInfo => refs[href] ?? { kind: href.startsWith("((") ? "block" : "page", title: href };
+
+  /** On the prototype, so draw.io's temporary export graphs behave the same. */
+  const patchGraph = (proto: Any) => {
+    const { isCustomLink, getAbsoluteUrl, createLinkOverlay, createSvgImageExport } = proto;
+    proto.isCustomLink = function (href: string) {
+      return isRef(href) || isCustomLink.call(this, href);
+    };
+    proto.getAbsoluteUrl = function (href: string) {
+      return isRef(href) ? href : getAbsoluteUrl.call(this, href);
+    };
+    proto.createLinkOverlay = function (cell: Cell) {
+      const href = this.getLinkForCell(cell);
+      if (!isRef(href)) return this.rdiAllLinkIcons ? createLinkOverlay.call(this, cell) : null;
+      const overlay = createLinkOverlay.call(this, cell);
+      if (overlay) {
+        overlay.image = new (w.mxImage as Any)(refIcon(refInfo(href).kind), 16, 16);
+        overlay.rdiHref = href;
+      }
+      return overlay;
+    };
+    proto.createSvgImageExport = function (...args: unknown[]) {
+      const exporter = createSvgImageExport.apply(this, args);
+      if (!markSvg) return exporter;
+      const draw = exporter.drawCellState;
+      exporter.drawCellState = function (state: CellState, canvas: Any) {
+        draw.call(this, state, canvas);
+        state.overlays?.visit((_key, shape) => {
+          if (!shape.overlay.isLinkOverlay || !isRef(graph?.getLinkForCell(state.cell))) return;
+          const { x, y, width, height } = shape.bounds;
+          const s = state.view.scale;
+          canvas.image(x / s, y / s, width / s, height / s, shape.overlay.image.src, true);
+        });
+      };
+      return exporter;
+    };
+  };
+
+  /** What draw.io sets per instance, after the UI exists. */
+  const attachGraph = (instance: Any) => {
+    graph = instance;
+    // draw.io's own "show link icons" preference still decides for other links.
+    graph.rdiAllLinkIcons = graph.showLinkIcons;
+    Object.defineProperty(graph, "showLinkIcons", {
+      get: () => true,
+      set: (value: boolean) => {
+        graph.rdiAllLinkIcons = value;
+      },
+      configurable: true,
+    });
+    const { getLinkTitle, customLinkClicked } = graph;
+    graph.getLinkTitle = (href: string) => (isRef(href) ? refInfo(href).title : getLinkTitle.call(graph, href));
+    graph.customLinkClicked = (href: string, cell: Cell) => {
+      if (!isRef(href)) return customLinkClicked.call(graph, href, cell);
+      post({ event: "openLink", href });
+      return true;
+    };
+    // An undo or the Edit Link dialog can swap one reference for another.
+    graph.model.addListener("change", () => {
+      const stale = (Object.values(graph.model.cells ?? {}) as Cell[]).some((cell) =>
+        cell.overlays?.some((overlay) => overlay.rdiHref !== undefined && overlay.rdiHref !== graph.getLinkForCell(cell)),
+      );
+      if (stale) redrawRefs();
+    });
+  };
+
+  /** draw.io only adds or removes link overlays; drop them so they are rebuilt. */
+  const redrawRefs = () => {
+    if (!graph) return;
+    for (const cell of Object.values(graph.model.cells ?? {}) as Cell[]) {
+      if (!cell.overlays) continue;
+      const others = cell.overlays.filter((overlay) => !overlay.isLinkOverlay);
+      cell.overlays = others.length > 0 ? others : null;
+    }
+    graph.refresh();
+  };
+
+  const editableSelection = (): Cell[] => (graph.getSelectionCells() as Cell[]).filter((cell) => !graph.isCellLocked(cell) && graph.isCellEditable(cell));
+
+  const reportSelection = () => {
+    // A label still being typed belongs to the shape before we look at it.
+    if (graph.isEditing()) graph.stopEditing(false);
+    const cells = editableSelection();
+    const links = [...new Set(cells.map((cell) => graph.getLinkForCell(cell) as string | null).filter(Boolean))];
+    post({ event: "rdi-selection", count: graph.getSelectionCount(), editable: cells.length, links });
+  };
+
+  const setLink = (link: string | null, label: string) => {
+    let cells = editableSelection();
+    const model = graph.model;
+    model.beginUpdate();
+    try {
+      if (cells.length === 0 && link && graph.getSelectionCount() === 0) {
+        const at = graph.getCenterInsertPoint(new (w.mxRectangle as Any)(0, 0, 160, 60));
+        cells = [graph.insertVertex(graph.getDefaultParent(), null, "", at.x, at.y, 160, 60, "rounded=0;whiteSpace=wrap;html=1;")];
+      }
+      for (const cell of cells) {
+        if (!link && !graph.getLinkForCell(cell)) continue;
+        graph.setLinkForCell(cell, link);
+        if (!link) continue;
+        const text = new DOMParser().parseFromString(String(graph.convertValueToString(cell) ?? ""), "text/html");
+        if (text.body.textContent?.trim() || text.querySelector("img")) continue;
+        const html = String(graph.getCurrentCellStyle(cell).html ?? "0") === "1";
+        graph.cellLabelChanged(cell, html ? (w.mxUtils as Any).htmlEntities(label, false) : label, false);
+      }
+    } finally {
+      model.endUpdate();
+    }
+    if (cells.length > 0) graph.setSelectionCells(cells);
+  };
+
+  // Registered before draw.io's own listener, which rejects unknown actions.
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || typeof event.data !== "string" || !event.data.startsWith("{")) return;
+    let message: { action?: string; format?: string; refs?: Record<string, RefInfo>; link?: string | null; label?: string };
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (message.action === "export") {
+      // The Preview SVG carries the icons; a PNG or the user's own export does
+      // not. draw.io renders within this event, so the flag is down after it.
+      markSvg = message.format === "svg";
+      window.setTimeout(() => (markSvg = false), 0);
+      return;
+    }
+    if (!message.action?.startsWith("rdi-")) return;
+    event.stopImmediatePropagation();
+    if (message.action === "rdi-refs") {
+      refs = message.refs ?? {};
+      redrawRefs();
+    } else if (!graph) return;
+    else if (message.action === "rdi-get-selection") reportSelection();
+    else if (message.action === "rdi-set-link") setLink(message.link ?? null, message.label ?? "");
+  });
+
   // Called by the frame document once app.min.js, shapes and stencils are in.
   w.__rdiBoot = () => {
-    const App = w.App as { main: () => void } | undefined;
+    const App = w.App as { main: (onCreated: (ui: Any) => void) => void } | undefined;
     const EditorUi = w.EditorUi as { prototype: Record<string, unknown> } | undefined;
     const registry = w.mxStencilRegistry as { allowEval?: boolean } | undefined;
     if (!App || !EditorUi) {
@@ -199,6 +365,7 @@ declare global {
     // The host autosaves; draw.io's "all changes will be lost" prompt would
     // otherwise block reloading or leaving Roam while the frame is parked.
     EditorUi.prototype.addBeforeUnloadListener = () => {};
-    App.main();
+    patchGraph((w.Graph as Any).prototype);
+    App.main((ui) => attachGraph(ui.editor.graph));
   };
 })();

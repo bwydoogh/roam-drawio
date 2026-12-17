@@ -4,6 +4,7 @@
 export interface RoamPullBlock {
   ":block/uid"?: string;
   ":block/string"?: string;
+  ":node/title"?: string;
   ":block/props"?: Record<string, unknown>;
   ":block/children"?: Array<{ ":block/uid": string; ":block/string"?: string; ":block/order"?: number }>;
 }

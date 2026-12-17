@@ -3,9 +3,10 @@
 // a time; the Editor frame itself is created once and parked between sessions
 // so the second open is instant.
 import { bundledFrameHtml } from "./frameHtml.ts";
-import { roamLinkFromHref } from "./links.ts";
-import { decodeDataUri, dataUriToText, parseEditorEvent, type EditorEvent, type ExportAction, type HostAction } from "./protocol.ts";
-import { insertImageChild, loadDiagram, openInSidebar, pageTitleOfBlock, pageUidByTitle, saveDiagram } from "./roam.ts";
+import { plainRoamText, refLink, roamLinkFromHref } from "./links.ts";
+import { decodeDataUri, dataUriToText, parseEditorEvent, type EditorEvent, type ExportAction, type HostAction, type RefInfo, type SelectionEvent } from "./protocol.ts";
+import { closePicker, pickReference } from "./refPicker.ts";
+import { insertImageChild, loadDiagram, openInSidebar, pageTitleOfBlock, refsInDiagram, resolveLink, saveDiagram } from "./roam.ts";
 import type { DiagramData } from "./schema.ts";
 import { AUTOSAVE_DELAY_MS, getSettings, getStored, setStored, type Settings } from "./settings.ts";
 import { resolveTheme } from "./theme.ts";
@@ -196,6 +197,9 @@ interface Session {
   timer: number | null;
   saving: Promise<void>;
   exports: Map<string, (event: { data: string; xml?: string }) => void>;
+  /** The Roam references the Editor frame knows about, by shape link. */
+  refs: Record<string, RefInfo>;
+  onSelection: ((event: SelectionEvent) => void) | null;
   status: HTMLElement;
   closed: boolean;
 }
@@ -208,6 +212,9 @@ interface ActiveEditor {
 }
 
 let active: ActiveEditor | null = null;
+
+/** Room for the reference icon, which sits just outside its shape's corner. */
+const REF_ICON_BORDER = 18;
 
 function setStatus(session: Session, text: string): void {
   session.status.textContent = text;
@@ -239,7 +246,7 @@ function persist(f: Frame, session: Session, xml: string): Promise<void> {
       try {
         // No `xml` in the export: draw.io answers one with setFileData, which
         // replaces the whole document and drops a drag that is under way.
-        const result = await requestExport(f, session, { format: "svg", embedImages: true, currentPage: true, border: 8 });
+        const result = await requestExport(f, session, { format: "svg", embedImages: true, currentPage: true, border: Object.keys(session.refs).length > 0 ? REF_ICON_BORDER : 8 });
         svg = dataUriToText(result.data);
       } catch (error) {
         console.warn(LOG, "svg export failed; saving xml only", error);
@@ -278,15 +285,71 @@ async function flush(f: Frame, session: Session): Promise<void> {
   await session.saving;
 }
 
-function followLink(href: string): void {
-  const link = roamLinkFromHref(href);
-  if (link) {
-    const target = link.kind === "block" ? link.target : pageUidByTitle(link.target);
-    if (target) openInSidebar(target);
-    else console.info(LOG, "link target not found", href);
+function followLink(session: Session, href: string): void {
+  const target = resolveLink(href);
+  if (target) openInSidebar(target.uid);
+  // Includes a Roam URL into another graph, which does not resolve here.
+  else if (/^https?:\/\//i.test(href)) window.open(href, "_blank", "noopener");
+  else if (roamLinkFromHref(href)) setStatus(session, "That page or block no longer exists");
+}
+
+/** Tells the frame about references it does not know yet (typed, pasted, undone). */
+async function syncRefs(f: Frame, session: Session, xml: string): Promise<void> {
+  const refs = await refsInDiagram(xml);
+  if (session.closed) return;
+  const changed = Object.entries(refs).some(([href, ref]) => session.refs[href]?.kind !== ref.kind || session.refs[href]?.title !== ref.title);
+  if (!changed && Object.keys(refs).length === Object.keys(session.refs).length) return;
+  session.refs = refs;
+  if (changed) f.post({ action: "rdi-refs", refs });
+}
+
+function askSelection(f: Frame, session: Session): Promise<SelectionEvent> {
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      session.onSelection = null;
+      reject(new Error("the editor did not report its selection"));
+    }, 5_000);
+    session.onSelection = (event) => {
+      window.clearTimeout(timeout);
+      session.onSelection = null;
+      resolve(event);
+    };
+    f.post({ action: "rdi-get-selection" });
+  });
+}
+
+/** "Roam reference": pick a page or block for the selected shapes, or for a new one. */
+async function addReference(f: Frame, session: Session, dark: boolean): Promise<void> {
+  if (!session.loaded) return;
+  const selection = await askSelection(f, session);
+  if (session.closed) return;
+  if (selection.count > 0 && selection.editable === 0) {
+    setStatus(session, "The selected shape is locked");
     return;
   }
-  if (/^https?:\/\//i.test(href)) window.open(href, "_blank", "noopener");
+  const { editable, links } = selection;
+  const describe = (href: string) => {
+    if (!roamLinkFromHref(href)) return href;
+    const target = resolveLink(href);
+    return target ? plainRoamText(target.text) || href : "deleted page or block";
+  };
+  const choice = await pickReference({
+    dark,
+    heading: editable === 0 ? "new shape" : editable === 1 ? "selected shape" : `${editable} shapes`,
+    current: links.length === 0 ? null : links.length === 1 ? describe(links[0]) : `${links.length} different links`,
+    ownUid: session.uid,
+  });
+  if (session.closed) return;
+  if (choice && "target" in choice) {
+    const { target } = choice;
+    const link = refLink(target.uid);
+    session.refs = { ...session.refs, [link]: { kind: target.kind, title: target.text } };
+    f.post({ action: "rdi-refs", refs: session.refs });
+    f.post({ action: "rdi-set-link", link, label: plainRoamText(target.text) });
+  } else if (choice) {
+    f.post({ action: "rdi-set-link", link: null, label: "" });
+  }
+  f.iframe.contentWindow?.focus();
 }
 
 function handleEvent(f: Frame, session: Session, event: EditorEvent): void {
@@ -301,6 +364,7 @@ function handleEvent(f: Frame, session: Session, event: EditorEvent): void {
     case "autosave":
       if (!session.loaded) return;
       session.dirtyXml = event.xml;
+      void syncRefs(f, session, event.xml);
       setStatus(session, "Unsaved changes");
       scheduleSave(f, session);
       return;
@@ -322,7 +386,10 @@ function handleEvent(f: Frame, session: Session, event: EditorEvent): void {
       void closeEditor();
       return;
     case "openLink":
-      followLink(event.href);
+      followLink(session, event.href);
+      return;
+    case "rdi-selection":
+      session.onSelection?.(event);
       return;
     default:
       return;
@@ -438,7 +505,11 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
   closeButton.className = "bp3-button bp3-minimal rdi-modal-close";
   closeButton.textContent = "Save & close";
   closeButton.onclick = () => void closeEditor();
-  actions.append(imageButton, closeButton);
+  const refButton = document.createElement("button");
+  refButton.className = "bp3-button bp3-minimal";
+  refButton.textContent = "Roam reference";
+  refButton.title = "Link the selected shape, or a new one, to a Roam page or block";
+  actions.append(refButton, imageButton, closeButton);
   bar.append(title, actions);
 
   const canvas = document.createElement("div");
@@ -469,15 +540,32 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
     timer: null,
     saving: Promise.resolve(),
     exports: new Map(),
+    refs: {},
+    onSelection: null,
     status,
     closed: false,
   };
   const listener = (event: EditorEvent) => handleEvent(f, session, event);
   f.listeners.add(listener);
   imageButton.onclick = () => void insertAsImage(f, session, imageButton);
+  // The online fallback runs without frame.ts, which is what sets the link.
+  refButton.hidden = f.origin !== null;
+  refButton.onclick = () => {
+    addReference(f, session, theme === "dark").catch((error) => {
+      console.error(LOG, "reference failed", error);
+      setStatus(session, "Could not add the reference — see console");
+    });
+  };
 
-  void f.ready.then(() => {
+  void f.ready.then(async () => {
+    // Before the diagram, so its icons are right the first time it is drawn.
+    try {
+      session.refs = await refsInDiagram(initial.xml);
+    } catch (error) {
+      console.warn(LOG, "could not read the references", error);
+    }
     if (session.closed) return;
+    if (f.origin === null) f.post({ action: "rdi-refs", refs: session.refs });
     f.post({
       action: "load",
       xml: initial.xml,
@@ -505,6 +593,7 @@ export function openEditor(uid: string, handlers: EditorHandlers): void {
     container,
     session,
     close: async () => {
+      closePicker();
       unfit();
       container.removeEventListener("keydown", onKeyDown);
       await flush(f, session);
